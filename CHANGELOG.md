@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Normalize `\r\n` and `\r` to `\n` in comment text, as already done for text and CDATA.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
