@@ -822,6 +822,25 @@ test!(
     Token::Error("invalid name token at 1:3".to_string())
 );
 
+// `xml` in any case is a reserved PITarget and must be rejected.
+test!(
+    pi_err_02,
+    "<?xml?>",
+    Token::Error("invalid name token at 1:3".to_string())
+);
+
+test!(
+    pi_err_03,
+    "<?XML?>",
+    Token::Error("invalid name token at 1:3".to_string())
+);
+
+test!(
+    pi_err_04,
+    "<?XmL data?>",
+    Token::Error("invalid name token at 1:3".to_string())
+);
+
 test!(declaration_01, "<?xml version=\"1.0\"?>",);
 
 test!(declaration_02, "<?xml version='1.0'?>",);
@@ -870,7 +889,7 @@ test!(
 test!(
     declaration_err_07,
     "\u{000a}<?xml\u{000a}&jg'];",
-    Token::Error("expected '?>' at 3:7".to_string())
+    Token::Error("invalid name token at 2:3".to_string())
 );
 
 test!(

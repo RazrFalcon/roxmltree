@@ -372,7 +372,14 @@ fn parse_pi<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>)
 
     let start = s.pos();
     s.advance(2);
+    let target_start = s.pos();
     let target = s.consume_name()?;
+    // `PITarget ::= Name - (('X' | 'x') ('M' | 'm') ('L' | 'l'))`:
+    // a target equal to `xml` (case-insensitively) is reserved and not a
+    // valid processing instruction target.
+    if target.eq_ignore_ascii_case("xml") {
+        return Err(Error::InvalidName(s.gen_text_pos_from(target_start)));
+    }
     s.skip_spaces();
     let content = s.consume_chars(|s, c| !(c == '?' && s.starts_with(b"?>")))?;
     let content = if !content.is_empty() {
