@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   the input size.
 - Parameter entities were resolved by general entity references with the same name:
   `<!ENTITY % e "...">` made `&e;` valid and could shadow a general entity `e` declared later.
+- A processing instruction whose target is `xml` in any case (e.g. `<?XML?>`, `<?XmL?>`)
+  is rejected now. `PITarget` excludes `(('X' | 'x') ('M' | 'm') ('L' | 'l'))`, so these
+  targets are reserved and not well-formed.
 - Character references to surrogates or to values above `U+10FFFF`, like `&#xD800;`,
   were replaced with `U+FFFD` instead of being rejected.
 
