@@ -131,8 +131,7 @@ fn last_element_child() {
 
     let elem = svg_elem
         .children()
-        .filter(|n| n.is_element())
-        .next_back()
+        .rfind(|n| n.is_element())
         .unwrap();
     assert!(elem.has_tag_name("rect"));
 }
