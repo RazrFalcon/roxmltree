@@ -302,22 +302,8 @@ fn parse_declaration(s: &mut Stream) -> Result<()> {
         return Ok(())
     }
 
-    fn consume_spaces(s: &mut Stream) -> Result<()> {
-        if s.starts_with_space() {
-            s.skip_spaces();
-        } else if !s.starts_with(b"?>") && !s.at_end() {
-            return Err(Error::InvalidChar2(
-                "a whitespace",
-                s.curr_byte_unchecked(),
-                s.gen_text_pos(),
-            ));
-        }
-
-        Ok(())
-    }
-
     s.advance(5); // <?xml
-    consume_spaces(s)?;
+    consume_pi_spaces(s)?;
 
     // The `version` "attribute" is mandatory.
     if !s.starts_with(b"version") {
@@ -325,11 +311,11 @@ fn parse_declaration(s: &mut Stream) -> Result<()> {
         return s.skip_string(b"version");
     }
     let _ = parse_attribute(s)?;
-    consume_spaces(s)?;
+    consume_pi_spaces(s)?;
 
     if s.starts_with(b"encoding") {
         let _ = parse_attribute(s)?;
-        consume_spaces(s)?;
+        consume_pi_spaces(s)?;
     }
 
     if s.starts_with(b"standalone") {
@@ -380,7 +366,9 @@ fn parse_pi<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>)
     if target.eq_ignore_ascii_case("xml") {
         return Err(Error::InvalidName(s.gen_text_pos_from(target_start)));
     }
-    s.skip_spaces();
+
+    consume_pi_spaces(s)?;
+
     let content = s.consume_chars(|s, c| !(c == '?' && s.starts_with(b"?>")))?;
     let content = if !content.is_empty() {
         Some(content)
@@ -392,6 +380,13 @@ fn parse_pi<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>)
 
     let range = s.range_from(start);
     events.token(Token::ProcessingInstruction(target, content, range))?;
+    Ok(())
+}
+
+fn consume_pi_spaces(s: &mut Stream) -> Result<()> {
+    if !s.starts_with(b"?>") {
+        s.consume_spaces()?;
+    }
     Ok(())
 }
 
