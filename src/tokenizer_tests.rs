@@ -57,7 +57,6 @@ pub enum ElementEnd<'a> {
     Empty,
 }
 
-#[macro_export]
 macro_rules! test {
     ($name:ident, $text:expr, $($token:expr),*) => (
         #[test]
@@ -841,6 +840,21 @@ test!(
     Token::Error("invalid name token at 1:3".to_string())
 );
 
+// A PI target must be followed by whitespace or by `?>`.
+test!(
+    pi_err_05,
+    "<?pi\"x?>",
+    Token::Error("expected a whitespace not '\"' at 1:5".to_string())
+);
+
+test!(
+    pi_err_06,
+    "<?pi?x?>",
+    Token::Error("expected a whitespace not '?' at 1:5".to_string())
+);
+
+test!(pi_06, "<?pi\tx?>", Token::PI("pi", Some("x"), 0..8));
+
 test!(declaration_01, "<?xml version=\"1.0\"?>",);
 
 test!(declaration_02, "<?xml version='1.0'?>",);
@@ -947,7 +961,7 @@ test!(
 test!(
     declaration_err_16,
     "<?xml version='1.0'",
-    Token::Error("expected '?>' at 1:20".to_string())
+    Token::Error("unexpected end of stream".to_string())
 );
 
 // Text
