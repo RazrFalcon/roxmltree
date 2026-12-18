@@ -113,6 +113,32 @@ fn get_pi() {
 }
 
 #[test]
+fn pi_target_must_be_followed_by_whitespace() {
+    // `PI ::= '<?' PITarget (S (Char* - (Char* '?>' Char*)))? '?>'`
+    for data in [
+        "<root><?pi\"x?></root>",
+        "<root><?pi;x?></root>",
+        "<root><?pi?x?></root>",
+        "<?pi\"x?><root/>",
+        "<!DOCTYPE root [<?pi\"x?>]><root/>",
+    ] {
+        let opt = ParsingOptions {
+            allow_dtd: true,
+            ..ParsingOptions::default()
+        };
+        assert!(Document::parse_with_options(data, opt).is_err(), "{}", data);
+    }
+
+    for data in [
+        "<root><?pi?></root>",
+        "<root><?pi x?></root>",
+        "<root><?pi\nx?></root>",
+    ] {
+        assert!(Document::parse(data).is_ok(), "{}", data);
+    }
+}
+
+#[test]
 fn lookup_prefix_01() {
     let data = "<e xmlns:n1='http://www.w3.org' n1:a='b1'/>";
 
