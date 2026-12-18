@@ -380,7 +380,11 @@ fn parse_pi<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>)
     if target.eq_ignore_ascii_case("xml") {
         return Err(Error::InvalidName(s.gen_text_pos_from(target_start)));
     }
-    s.skip_spaces();
+    // The target must be followed by whitespace before the content: `<?target"x?>` is not
+    // well-formed, only `<?target?>` has no whitespace.
+    if !s.starts_with(b"?>") {
+        s.consume_spaces()?;
+    }
     let content = s.consume_chars(|s, c| !(c == '?' && s.starts_with(b"?>")))?;
     let content = if !content.is_empty() {
         Some(content)

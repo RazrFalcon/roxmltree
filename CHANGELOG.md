@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- A processing instruction whose target is directly followed by something other than
+  whitespace or `?>`, like `<?pi"x?>` or `<?pi?x?>`, is rejected now. `PI` requires `S`
+  between the target and the content.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
