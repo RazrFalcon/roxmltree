@@ -1234,6 +1234,22 @@ fn _normalize_attribute(text: StrSpan, buffer: &mut TextBuffer, ctx: &mut Contex
         // Safe, because we already checked that the stream is not at the end.
         let c = stream.curr_byte_unchecked();
 
+        // Copy a run of bytes that need no normalization at once.
+        if !matches!(c, b'&' | b'\t' | b'\n' | b'\r') {
+            let bytes = stream.as_bytes();
+            let len = bytes
+                .iter()
+                .position(|&b| matches!(b, b'&' | b'\t' | b'\n' | b'\r'))
+                .unwrap_or(bytes.len());
+            if len == 1 {
+                buffer.push_raw(c);
+            } else {
+                buffer.push_slice(&bytes[..len]);
+            }
+            stream.advance(len);
+            continue;
+        }
+
         if c != b'&' {
             stream.advance(1);
             buffer.push_from_attr(c, stream.curr_byte().ok());
@@ -1386,6 +1402,11 @@ impl TextBuffer {
     #[inline]
     fn push_raw(&mut self, c: u8) {
         self.buffer.push(c);
+    }
+
+    #[inline]
+    fn push_slice(&mut self, s: &[u8]) {
+        self.buffer.extend_from_slice(s);
     }
 
     fn push_from_attr(&mut self, mut current: u8, next: Option<u8>) {
