@@ -412,6 +412,47 @@ fn entity_resolver_works() {
 }
 
 #[test]
+fn external_entity_with_references() {
+    fn parse(text: &str, external: &str) -> Result<String, Error> {
+        let resolver = |_: Option<&str>, _: &str| Ok(Some(external));
+        let opts = ParsingOptions {
+            allow_dtd: true,
+            entity_resolver: Some(&resolver),
+            ..ParsingOptions::default()
+        };
+        let doc = Document::parse_with_options(text, opts)?;
+        let mut s = String::new();
+        for node in doc.descendants() {
+            for attr in node.attributes() {
+                s.push_str(&format!("[{}]", attr.value()));
+            }
+            if node.is_text() {
+                s.push_str(node.text().unwrap());
+            }
+        }
+        Ok(s)
+    }
+
+    let text = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'><!ENTITY i 'in&lt;'>]><a>&e; &amp; é</a>";
+    assert_eq!(parse(text, "plain").unwrap(), "plain & é");
+    assert_eq!(parse(text, "salt &amp; pepper").unwrap(), "salt & pepper & é");
+    assert_eq!(parse(text, "a
+b").unwrap(), "a
+b & é");
+    assert_eq!(parse(text, "x &i; &amp; y").unwrap(), "x in< & y & é");
+    assert_eq!(parse(text, "<b c='1&amp;2'>&lt;</b>").unwrap(), "[1&2]< & é");
+
+    let long = "salt &amp; pepper ".repeat(20);
+    assert_eq!(parse(text, &long).unwrap(), "salt & pepper ".repeat(20) + " & é");
+
+    assert!(matches!(parse(text, "&e;"), Err(Error::EntityReferenceLoop(_))));
+
+    let text = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'>]><a b='1 &e; 2'/>";
+    assert_eq!(parse(text, "plain").unwrap(), "[1 plain 2]");
+    assert_eq!(parse(text, "salt &amp; pepper").unwrap(), "[1 salt & pepper 2]");
+}
+
+#[test]
 fn deeply_nested_elements() {
     const DEPTH: usize = 200_000;
     let text = format!("{}{}", "<a>".repeat(DEPTH), "</a>".repeat(DEPTH));

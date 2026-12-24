@@ -564,10 +564,22 @@ struct Context<'input> {
     parent_id: NodeId,
     tag_name: TagNameSpan<'input>,
     loop_detector: LoopDetector,
+    /// The text being parsed: the document or the text of an external entity.
+    text: &'input str,
     doc: Document<'input>,
 }
 
 impl<'input> Context<'input> {
+    /// Returns the text that the range of an entity value refers to.
+    fn entity_text(&self, value: StrSpan<'input>) -> &'input str {
+        // An entity declared in the document can't start at 0.
+        if value.range().start == 0 {
+            value.as_str()
+        } else {
+            self.doc.text
+        }
+    }
+
     fn append_node(&mut self, kind: NodeKind<'input>, range: Range<usize>) -> Result<NodeId> {
         if self.doc.nodes.len() >= self.opt.nodes_limit as usize {
             return Err(Error::NodesLimitReached);
@@ -700,6 +712,7 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
         parent_id: NodeId::new(0),
         tag_name: TagNameSpan::new_null(),
         loop_detector: LoopDetector::default(),
+        text,
         doc,
     };
 
@@ -1079,7 +1092,7 @@ fn process_text<'input>(
 
     let mut text_buffer = TextBuffer::new();
     let mut is_as_is = false; // TODO: explain
-    let mut stream = Stream::from_substr(ctx.doc.text, range.clone());
+    let mut stream = Stream::from_substr(ctx.text, range.clone());
     while !stream.at_end() {
         match parse_next_chunk(&mut stream, &ctx.entities)? {
             NextChunk::Byte(c) => {
@@ -1112,17 +1125,14 @@ fn process_text<'input>(
                 ctx.loop_detector.inc_references(&stream)?;
                 ctx.loop_detector.inc_depth(&stream)?;
 
-                let text = if fragment.range().start == 0 {
-                    fragment.as_str()
-                } else {
-                    ctx.doc.text
-                };
-
-                let mut stream = Stream::from_substr(text, fragment.range());
+                let prev_text = ctx.text;
+                ctx.text = ctx.entity_text(fragment);
+                let mut stream = Stream::from_substr(ctx.text, fragment.range());
                 let prev_tag_name = ctx.tag_name;
                 ctx.tag_name = TagNameSpan::new_null();
                 tokenizer::parse_content(&mut stream, ctx)?;
                 ctx.tag_name = prev_tag_name;
+                ctx.text = prev_text;
                 text_buffer.clear();
 
                 ctx.loop_detector.dec_depth();
@@ -1221,15 +1231,19 @@ fn normalize_attribute<'input>(
     // But in rare cases it can be just an another character.
     if memchr2(b'&', b'\t', text.as_str().as_bytes()).is_some() || memchr2(b'\n', b'\r', text.as_str().as_bytes()).is_some() {
         let mut text_buffer = TextBuffer::new();
-        _normalize_attribute(text, &mut text_buffer, ctx)?;
+        let stream = Stream::from_substr(ctx.text, text.range());
+        _normalize_attribute(stream, &mut text_buffer, ctx)?;
         Ok(StringStorage::new_owned(&text_buffer.finish()))
     } else {
         Ok(StringStorage::Borrowed(text.as_str()))
     }
 }
 
-fn _normalize_attribute(text: StrSpan, buffer: &mut TextBuffer, ctx: &mut Context) -> Result<()> {
-    let mut stream = Stream::from_substr(ctx.doc.text, text.range());
+fn _normalize_attribute<'input>(
+    mut stream: Stream<'input>,
+    buffer: &mut TextBuffer,
+    ctx: &mut Context<'input>,
+) -> Result<()> {
     while !stream.at_end() {
         // Safe, because we already checked that the stream is not at the end.
         let c = stream.curr_byte_unchecked();
@@ -1264,9 +1278,11 @@ fn _normalize_attribute(text: StrSpan, buffer: &mut TextBuffer, ctx: &mut Contex
             }
             Some(Reference::Entity(name)) => match ctx.entities.iter().find(|e| e.name == name) {
                 Some(entity) => {
+                    let value = entity.value;
+                    let value = Stream::from_substr(ctx.entity_text(value), value.range());
                     ctx.loop_detector.inc_references(&stream)?;
                     ctx.loop_detector.inc_depth(&stream)?;
-                    _normalize_attribute(entity.value, buffer, ctx)?;
+                    _normalize_attribute(value, buffer, ctx)?;
                     ctx.loop_detector.dec_depth();
                 }
                 None => {

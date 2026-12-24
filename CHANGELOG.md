@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- The text returned by `ParsingOptions::entity_resolver` was read from the main document, or caused
+  a panic, when it contained a reference or a carriage return, or was used in an attribute value.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
