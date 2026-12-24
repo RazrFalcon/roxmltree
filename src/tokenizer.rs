@@ -298,7 +298,11 @@ fn parse_declaration(s: &mut Stream) -> Result<()> {
         s.advance(3);
     }
 
-    if !s.starts_with(b"<?xml ") {
+    // The target must be followed by whitespace, otherwise this is a processing instruction.
+    let has_declaration = [b"<?xml ", b"<?xml\t", b"<?xml\n", b"<?xml\r"]
+        .iter()
+        .any(|prefix| s.starts_with(*prefix));
+    if !has_declaration {
         return Ok(())
     }
 
