@@ -867,6 +867,13 @@ test!(declaration_09, "<?xml version='1.0' standalone='no'?>",);
 
 test!(declaration_10, "<?xml version='1.0' standalone='no' ?>",);
 
+// Any whitespace is allowed after the target.
+test!(declaration_11, "<?xml\tversion='1.0'?>",);
+
+test!(declaration_12, "<?xml\nversion='1.0'?>",);
+
+test!(declaration_13, "<?xml\r\nversion='1.0'?>",);
+
 // Declaration with an invalid order
 test!(
     declaration_err_01,
