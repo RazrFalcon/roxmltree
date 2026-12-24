@@ -821,11 +821,10 @@ test!(
     Token::Error("invalid name token at 1:3".to_string())
 );
 
-// `xml` in any case is a reserved PITarget and must be rejected.
 test!(
     pi_err_02,
     "<?xml?>",
-    Token::Error("invalid name token at 1:3".to_string())
+    Token::Error("expected 'version' at 1:6".to_string())
 );
 
 test!(
@@ -880,6 +879,12 @@ test!(
 test!(declaration_09, "<?xml version='1.0' standalone='no'?>",);
 
 test!(declaration_10, "<?xml version='1.0' standalone='no' ?>",);
+
+test!(declaration_11, "<?xml\tversion='1.0'?>",);
+
+test!(declaration_12, "<?xml\nversion='1.0'?>",);
+
+test!(declaration_13, "<?xml\r\nversion='1.0'?>",);
 
 // Declaration with an invalid order
 test!(

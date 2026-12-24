@@ -298,12 +298,17 @@ fn parse_declaration(s: &mut Stream) -> Result<()> {
         s.advance(3);
     }
 
-    if !s.starts_with(b"<?xml ") {
-        return Ok(())
+    if !s.starts_with(b"<?xml") {
+        return Ok(());
     }
 
-    s.advance(5); // <?xml
-    consume_pi_spaces(s)?;
+    let mut s1 = s.clone();
+    s1.advance(5); // <?xml
+    if consume_pi_spaces(&mut s1).is_err() {
+        // Could still be a PI.
+        return Ok(());
+    }
+    *s = s1;
 
     // The `version` "attribute" is mandatory.
     if !s.starts_with(b"version") {
