@@ -1,0 +1,4 @@
+<!DOCTYPE test [
+    <!ENTITY e "<p>&#x3c;</p>">
+]>
+<e>&e;</e>

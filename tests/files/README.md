@@ -32,6 +32,7 @@
 - entity_012 - mixed entity references in text
 - entity_013 - many entity references in text
 - entity_014 - many entity references in attribute
+- entity_016 - `&lt;` inside an entity is still a `<` in text
 - entity_err_001 - unknown entity reference
 - entity_err_002 - recursive entity references
 - entity_err_003 - reference to a close tag
@@ -41,6 +42,8 @@
 - entity_err_007 - malformed entity inside an attribute
 - entity_err_008 - malformed entity inside a character data/text
 - entity_err_009 - escaped `<` inside an attribute inside an entity is an error
+- entity_err_012 - a character reference to `<` inside an element inside an entity is an error
+- entity_err_013 - a character reference to `<` inside an entity is an error
 - ns_001 - attributes with different namespaces
 - ns_002 - attribute is not affected by the default namespace
 - ns_003 - attributes with different namespaces
