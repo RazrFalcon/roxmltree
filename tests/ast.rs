@@ -264,6 +264,7 @@ test!(ns_err_010);
 test!(ns_err_011);
 test!(ns_err_012);
 test!(ns_err_013);
+test!(ns_err_014);
 test!(text_001);
 test!(text_002);
 test!(text_003);

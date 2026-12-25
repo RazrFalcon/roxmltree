@@ -28,6 +28,12 @@ pub enum Error {
     /// The <http://www.w3.org/2000/xmlns/> URI must not be declared.
     UnexpectedXmlnsUri(TextPos),
 
+    /// A namespace prefix cannot be undeclared.
+    ///
+    /// Only the default namespace can be undeclared via `xmlns=""`; a
+    /// prefixed declaration like `xmlns:p=""` must have a non-empty value.
+    InvalidPrefixUndeclaration(TextPos),
+
     /// `xmlns` can't be used as an element prefix.
     InvalidElementNamePrefix(TextPos),
 
@@ -164,6 +170,7 @@ impl Error {
             Error::InvalidXmlPrefixUri(pos) => pos,
             Error::UnexpectedXmlUri(pos) => pos,
             Error::UnexpectedXmlnsUri(pos) => pos,
+            Error::InvalidPrefixUndeclaration(pos) => pos,
             Error::InvalidElementNamePrefix(pos) => pos,
             Error::DuplicatedNamespace(_, pos) => pos,
             Error::UnknownNamespace(_, pos) => pos,
@@ -213,6 +220,13 @@ impl core::fmt::Display for Error {
                 write!(
                     f,
                     "the 'xmlns' URI is used at {}, but it must not be declared",
+                    pos
+                )
+            }
+            Error::InvalidPrefixUndeclaration(pos) => {
+                write!(
+                    f,
+                    "a namespace prefix at {} cannot be undeclared with an empty URI",
                     pos
                 )
             }
@@ -795,6 +809,15 @@ fn process_attribute<'input>(
     let value = normalize_attribute(value, ctx)?;
 
     if prefix == XMLNS {
+        // A namespace prefix cannot be undeclared: per the Namespaces in
+        // XML 1.0 constraint, the namespace name of a prefixed declaration
+        // may not be empty. Only the default namespace (`xmlns=""`) can be
+        // undeclared.
+        if value.is_empty() {
+            let pos = ctx.doc.text_pos_at(range.start);
+            return Err(Error::InvalidPrefixUndeclaration(pos));
+        }
+
         // The xmlns namespace MUST NOT be declared as the default namespace.
         if value.as_str() == NS_XMLNS_URI {
             let pos = ctx.doc.text_pos_at(range.start);
