@@ -455,6 +455,20 @@ fn duplicated_default_namespace_from_an_entity() {
 }
 
 #[test]
+fn prefix_cannot_be_undeclared() {
+    let err = Document::parse("<e xmlns:p=''/>").unwrap_err();
+    assert_eq!(err, Error::InvalidPrefixUndeclaration(TextPos::new(1, 4)));
+    assert_eq!(
+        err.to_string(),
+        "a namespace prefix at 1:4 cannot be undeclared with an empty URI"
+    );
+
+    // The default namespace can still be undeclared with an empty value:
+    // only a prefixed declaration must be rejected.
+    Document::parse("<r xmlns='a'><e xmlns=''/></r>").unwrap();
+}
+
+#[test]
 fn inherited_namespaces_are_shadowed_by_own_declarations() {
     let data = "<r xmlns='d1' xmlns:a='a1' xmlns:b='b1'><c xmlns='d2' xmlns:b='b2'/></r>";
     let doc = Document::parse(data).unwrap();

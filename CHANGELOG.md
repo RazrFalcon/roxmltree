@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Reject a prefixed namespace declaration with an empty value,
+  like `xmlns:p=""`. A namespace prefix cannot be undeclared; an empty
+  value is allowed only for the default namespace (`xmlns=""`).
 
 ## [0.21.3] - 2026-12-11
 ### Fixed

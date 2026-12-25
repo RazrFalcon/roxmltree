@@ -1067,9 +1067,9 @@ impl<'a, 'input: 'a> Node<'a, 'input> {
     /// ```
     ///
     /// ```
-    /// let doc = roxmltree::Document::parse("<e xmlns:n=''/>").unwrap();
+    /// let doc = roxmltree::Document::parse("<e xmlns:n='http://www.w3.org'/>").unwrap();
     ///
-    /// assert_eq!(doc.root_element().lookup_prefix(""), Some("n"));
+    /// assert_eq!(doc.root_element().lookup_prefix("urn:missing"), None);
     /// ```
     pub fn lookup_prefix(&self, uri: &str) -> Option<&'input str> {
         if uri == NS_XML_URI {
