@@ -128,7 +128,7 @@ fn is_xml_str(s: &str, value_start: usize, stream: &mut Stream<'_>) -> Result<()
     let is_ascii_xml_str = s
         .as_bytes()
         .iter()
-        .fold(true, |ok, b| ok & (b.is_ascii() & b.is_xml_char()));
+        .all(|b| b.is_ascii() && b.is_xml_char());
     if is_ascii_xml_str {
         return Ok(());
     }
