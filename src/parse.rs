@@ -104,11 +104,13 @@ pub enum Error {
 
     /// Indicates that too many attributes were parsed.
     ///
-    /// Raised when one element has more than `u16::MAX` attributes, or when
-    /// the document-wide attribute count reaches `u32::MAX`.
+    /// Raised when [`ParsingOptions::attributes_per_element_limit`] is reached,
+    /// one element has more than `u16::MAX` ordinary attributes, or the
+    /// document-wide ordinary attribute count reaches `u32::MAX`.
     AttributesLimitReached,
 
-    /// Indicates that too many namespaces were parsed.
+    /// Indicates that [`ParsingOptions::namespace_bindings_limit`] was reached,
+    /// or that more than 2^16 unique namespace values were parsed.
     NamespacesLimitReached,
 
     /// An invalid name.
@@ -277,7 +279,7 @@ impl core::fmt::Display for Error {
                 write!(f, "too many attributes were parsed")
             }
             Error::NamespacesLimitReached => {
-                write!(f, "more than 2^16 unique namespaces were parsed")
+                write!(f, "namespace limit reached")
             }
             Error::InvalidName(pos) => {
                 write!(f, "invalid name token at {}", pos)
@@ -332,6 +334,14 @@ impl std::error::Error for Error {
 }
 
 /// Parsing options.
+///
+/// The namespace-binding and per-element attribute limits are opt-in budgets:
+/// their defaults are `u32::MAX`, preserving permissive parsing. Callers must
+/// choose smaller limits when needed. These limits do not bound all allocations,
+/// initial attribute reservation, input bytes, entity expansion, or total CPU.
+///
+/// Exhaustive struct literals must initialize both limit fields. Using
+/// `..ParsingOptions::default()` preserves their defaults.
 pub struct ParsingOptions<'input> {
     /// Allow DTD parsing.
     ///
@@ -354,6 +364,29 @@ pub struct ParsingOptions<'input> {
     ///
     /// Default: u32::MAX (no limit)
     pub nodes_limit: u32,
+
+    /// Maximum number of namespace bindings stored for the whole document.
+    ///
+    /// Counts the implicit `xml` binding, every explicit stored declaration,
+    /// and inherited bindings copied for an element with its own declarations.
+    /// Reusing a parent's namespace range does not count again. Declarations
+    /// count even when their prefix/URI value was already stored elsewhere.
+    /// A valid `xmlns:xml` declaration uses the implicit binding rather than
+    /// storing another one. A value of zero rejects even an empty element.
+    ///
+    /// Default: u32::MAX
+    pub namespace_bindings_limit: u32,
+
+    /// Maximum number of attribute tokens on each element.
+    ///
+    /// Counts ordinary and prefixed attributes and all namespace declarations,
+    /// including `xmlns:xml`. Checked before attribute normalization and
+    /// duplicate checks. The count is cleared only after processing the pending
+    /// attribute batch. Zero permits only elements without attributes.
+    /// Existing hard limits on ordinary attributes still apply.
+    ///
+    /// Default: u32::MAX
+    pub attributes_per_element_limit: u32,
 
     /// Function to resolve external entities
     ///
@@ -383,6 +416,8 @@ impl Default for ParsingOptions<'_> {
         ParsingOptions {
             allow_dtd: false,
             nodes_limit: u32::MAX,
+            namespace_bindings_limit: u32::MAX,
+            attributes_per_element_limit: u32::MAX,
             entity_resolver: None,
         }
     }
@@ -399,6 +434,8 @@ impl fmt::Debug for ParsingOptions<'_> {
         fmt.debug_struct("ParsingOptions")
             .field("allow_dtd", &self.allow_dtd)
             .field("nodes_limit", &self.nodes_limit)
+            .field("namespace_bindings_limit", &self.namespace_bindings_limit)
+            .field("attributes_per_element_limit", &self.attributes_per_element_limit)
             .field("entity_resolver", &entity_resolver)
             .finish()
     }
@@ -557,6 +594,7 @@ struct Context<'input> {
     opt: ParsingOptions<'input>,
     namespace_start_idx: usize,
     current_attributes: Vec<TempAttributeData<'input>>,
+    attribute_tokens: u32,
     awaiting_subtree: Vec<NodeId>,
     parent_prefixes: Vec<&'input str>,
     entities: Vec<Entity<'input>>,
@@ -685,7 +723,11 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
     });
 
     doc.namespaces
-        .push_ns(Some(NS_XML_PREFIX), StringStorage::Borrowed(NS_XML_URI))?;
+        .push_ns(
+            Some(NS_XML_PREFIX),
+            StringStorage::Borrowed(NS_XML_URI),
+            opt.namespace_bindings_limit,
+        )?;
 
     let allow_dtd = opt.allow_dtd;
 
@@ -693,6 +735,7 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
         opt,
         namespace_start_idx: 1,
         current_attributes: Vec::with_capacity(16),
+        attribute_tokens: 0,
         entities: Vec::new(),
         awaiting_subtree: Vec::new(),
         parent_prefixes: vec![""],
@@ -761,6 +804,9 @@ impl<'input> tokenizer::XmlEvents<'input> for Context<'input> {
             tokenizer::Token::ElementEnd(end, range) => {
                 self.reset_after_text();
                 process_element(end, range, self)?;
+                // Entity fragments can leave attributes queued across ElementStart events.
+                // Reset only after the batch was successfully processed.
+                self.attribute_tokens = 0;
             }
             tokenizer::Token::Text(text, range) => {
                 process_text(text, range, self)?;
@@ -779,7 +825,6 @@ impl<'input> tokenizer::XmlEvents<'input> for Context<'input> {
             None => Ok(None),
         }
     }
-
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -792,6 +837,11 @@ fn process_attribute<'input>(
     value: StrSpan<'input>,
     ctx: &mut Context<'input>,
 ) -> Result<()> {
+    if ctx.attribute_tokens >= ctx.opt.attributes_per_element_limit {
+        return Err(Error::AttributesLimitReached);
+    }
+    ctx.attribute_tokens += 1;
+
     let value = normalize_attribute(value, ctx)?;
 
     if prefix == XMLNS {
@@ -828,7 +878,7 @@ fn process_attribute<'input>(
 
         // Xml namespace should not be added to the namespaces.
         if !is_xml_ns_uri {
-            ctx.doc.namespaces.push_ns(Some(local), value)?;
+            ctx.doc.namespaces.push_ns(Some(local), value, ctx.opt.namespace_bindings_limit)?;
         }
     } else if prefix.is_empty() && local == XMLNS {
         // The xml namespace MUST NOT be declared as the default namespace.
@@ -849,7 +899,7 @@ fn process_attribute<'input>(
             return Err(Error::DuplicatedNamespace(String::new(), pos));
         }
 
-        ctx.doc.namespaces.push_ns(None, value)?;
+        ctx.doc.namespaces.push_ns(None, value, ctx.opt.namespace_bindings_limit)?;
     } else {
         #[cfg(not(feature = "positions"))]
         let _ = (qname_len, eq_len);
@@ -888,7 +938,7 @@ fn process_element<'input>(
         }
     }
 
-    let namespaces = ctx.resolve_namespaces();
+    let namespaces = ctx.resolve_namespaces()?;
     ctx.namespace_start_idx = ctx.doc.namespaces.tree_order.len();
 
     let attributes = resolve_attributes(namespaces, ctx)?;
@@ -976,13 +1026,13 @@ fn process_element<'input>(
 }
 
 impl Context<'_> {
-    fn resolve_namespaces(&mut self) -> ShortRange {
+    fn resolve_namespaces(&mut self) -> Result<ShortRange> {
         if let NodeKind::Element { ref namespaces, .. } =
             self.doc.nodes[self.parent_id.get_usize()].kind
         {
             let parent_ns = *namespaces;
             if self.namespace_start_idx == self.doc.namespaces.tree_order.len() {
-                return parent_ns;
+                return Ok(parent_ns);
             }
 
             // An inherited binding is shadowed only by the element's own
@@ -997,12 +1047,12 @@ impl Context<'_> {
                     .get(self.doc.namespaces.tree_order[i])
                     .name;
                 if !self.doc.namespaces.exists(own_ns.clone(), name) {
-                    self.doc.namespaces.push_ref(i);
+                    self.doc.namespaces.push_ref(i, self.opt.namespace_bindings_limit)?;
                 }
             }
         }
 
-        (self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into()
+        Ok((self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into())
     }
 }
 

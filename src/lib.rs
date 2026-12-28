@@ -715,7 +715,12 @@ impl<'input> Namespaces<'input> {
         &mut self,
         name: Option<&'input str>,
         uri: StringStorage<'input>,
+        limit: u32,
     ) -> Result<(), Error> {
+        if self.tree_order.len() >= limit as usize {
+            return Err(Error::NamespacesLimitReached);
+        }
+
         debug_assert_ne!(name, Some(""));
 
         let idx = match self.sorted_order.binary_search_by(|idx| {
@@ -741,9 +746,14 @@ impl<'input> Namespaces<'input> {
     }
 
     #[inline]
-    fn push_ref(&mut self, tree_idx: usize) {
+    fn push_ref(&mut self, tree_idx: usize, limit: u32) -> Result<(), Error> {
+        if self.tree_order.len() >= limit as usize {
+            return Err(Error::NamespacesLimitReached);
+        }
+
         let idx = self.tree_order[tree_idx];
         self.tree_order.push(idx);
+        Ok(())
     }
 
     #[inline]

@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Added
+- Opt-in `ParsingOptions::namespace_bindings_limit` and
+  `attributes_per_element_limit`, both defaulting to `u32::MAX`.
+  Namespace bindings count stored inherited copies as well as declarations;
+  the attribute limit counts namespace declarations too. These budgets do not
+  bound every allocation or remove resource risks with permissive defaults.
+  Exhaustive `ParsingOptions` struct literals must add the fields or use
+  `..ParsingOptions::default()`.
+
 ### Fixed
 - A prefixed attribute such as `p:xmlns` is no longer mistaken for a default
   namespace declaration.
