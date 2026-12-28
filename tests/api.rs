@@ -437,6 +437,24 @@ fn empty_dtd_is_rejected_by_default() {
 }
 
 #[test]
+fn prefixed_xmlns_is_an_attribute() {
+    let doc = Document::parse("<e xmlns:p='urn:p' p:xmlns='value'/>").unwrap();
+    let e = doc.root_element();
+    assert_eq!(e.tag_name().namespace(), None);
+    assert_eq!(e.attribute(("urn:p", "xmlns")), Some("value"));
+}
+
+#[test]
+fn prefixed_xmlns_can_coexist_with_a_default_namespace() {
+    let data = "<e xmlns='urn:e' xmlns:p='urn:p' p:xmlns='a' q:xmlns='b' xmlns:q='urn:q'/>";
+    let doc = Document::parse(data).unwrap();
+    let e = doc.root_element();
+    assert_eq!(e.tag_name().namespace(), Some("urn:e"));
+    assert_eq!(e.attribute(("urn:p", "xmlns")), Some("a"));
+    assert_eq!(e.attribute(("urn:q", "xmlns")), Some("b"));
+}
+
+#[test]
 fn duplicated_default_namespace() {
     let err = Document::parse("<e xmlns='a' xmlns='b'/>").unwrap_err();
     assert_eq!(err, Error::DuplicatedNamespace(String::new(), TextPos::new(1, 14)));

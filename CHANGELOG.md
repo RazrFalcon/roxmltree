@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- A prefixed attribute such as `p:xmlns` is no longer mistaken for a default
+  namespace declaration.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
