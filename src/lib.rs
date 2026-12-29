@@ -220,7 +220,7 @@ impl<'input> Document<'input> {
 }
 
 impl<'input> fmt::Debug for Document<'input> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if !self.root().has_children() {
             return write!(f, "Document []");
         }
@@ -245,7 +245,7 @@ impl<'input> fmt::Debug for Document<'input> {
             data: I,
             depth: usize,
             f: &mut fmt::Formatter,
-        ) -> Result<(), fmt::Error> {
+        ) -> fmt::Result {
             let data = data.into_iter();
             if data.len() == 0 {
                 return Ok(());
@@ -264,7 +264,7 @@ impl<'input> fmt::Debug for Document<'input> {
             parent: Node,
             depth: usize,
             f: &mut fmt::Formatter,
-        ) -> Result<(), fmt::Error> {
+        ) -> fmt::Result {
             for child in parent.children() {
                 if child.is_element() {
                     writeln_indented!(depth, f, "Element {{");
@@ -639,7 +639,7 @@ impl PartialEq for Attribute<'_, '_> {
 }
 
 impl fmt::Debug for Attribute<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(
             f,
             "Attribute {{ name: {:?}, value: {:?} }}",
@@ -715,8 +715,13 @@ impl<'input> Namespaces<'input> {
         &mut self,
         name: Option<&'input str>,
         uri: StringStorage<'input>,
+        limit: usize,
     ) -> Result<(), Error> {
         debug_assert_ne!(name, Some(""));
+
+        if self.tree_order.len() >= limit {
+            return Err(Error::NamespacesLimitReached);
+        }
 
         let idx = match self.sorted_order.binary_search_by(|idx| {
             let value = &self.values[idx.0 as usize];
@@ -741,9 +746,15 @@ impl<'input> Namespaces<'input> {
     }
 
     #[inline]
-    fn push_ref(&mut self, tree_idx: usize) {
+    fn push_ref(&mut self, tree_idx: usize, limit: usize) -> Result<(), Error> {
+        if self.tree_order.len() >= limit {
+            return Err(Error::NamespacesLimitReached);
+        }
+
         let idx = self.tree_order[tree_idx];
         self.tree_order.push(idx);
+
+        Ok(())
     }
 
     #[inline]
@@ -849,7 +860,7 @@ impl ExpandedName<'static, 'static> {
 }
 
 impl fmt::Debug for ExpandedName<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.namespace() {
             Some(ns) => write!(f, "{{{}}}{}", ns, self.name),
             None => write!(f, "{}", self.name),
@@ -1462,7 +1473,7 @@ impl<'a, 'input: 'a> Node<'a, 'input> {
 }
 
 impl<'a, 'input: 'a> fmt::Debug for Node<'a, 'input> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self.d.kind {
             NodeKind::Root => write!(f, "Root"),
             NodeKind::Element { .. } => {
@@ -1544,7 +1555,7 @@ impl<'a, 'input> DoubleEndedIterator for Attributes<'a, 'input> {
 impl ExactSizeIterator for Attributes<'_, '_> {}
 
 impl fmt::Debug for Attributes<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("Attributes")
             .field("attrs", &self.attrs)
             .finish()
@@ -1570,7 +1581,7 @@ impl<'a, 'input: 'a> Iterator for AxisIter<'a, 'input> {
 }
 
 impl fmt::Debug for AxisIter<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("AxisIter")
             .field("node", &self.node)
             .field("next", &"fn()")
@@ -1687,7 +1698,7 @@ impl<'a, 'input> DoubleEndedIterator for Descendants<'a, 'input> {
 impl ExactSizeIterator for Descendants<'_, '_> {}
 
 impl fmt::Debug for Descendants<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("Descendants")
             .field("nodes", &self.nodes)
             .field("from", &self.from)
@@ -1737,7 +1748,7 @@ impl<'a, 'input> DoubleEndedIterator for NamespaceIter<'a, 'input> {
 impl ExactSizeIterator for NamespaceIter<'_, '_> {}
 
 impl fmt::Debug for NamespaceIter<'_, '_> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.debug_struct("NamespaceIter")
             .field("namespaces", &self.namespaces)
             .finish()
