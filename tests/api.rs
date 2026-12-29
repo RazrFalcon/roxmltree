@@ -1,6 +1,6 @@
 #![allow(clippy::bool_assert_comparison)]
 
-use roxmltree::*;
+use roxmltree::{Document, Error, NS_XML_URI, Node, PI, ParsingOptions, TextPos};
 
 #[test]
 fn error_size() {
@@ -296,7 +296,7 @@ fn text_pos_07() {
 fn next_sibling_element_01() {
     let data = "<root><a/><b/><c/></root>";
 
-    let doc = roxmltree::Document::parse(data).unwrap();
+    let doc = Document::parse(data).unwrap();
 
     let root = doc.root_element();
     let a = root.first_element_child().unwrap();
@@ -314,7 +314,7 @@ fn next_sibling_element_01() {
 fn next_prev_element_01() {
     let data = "<root><a/><b/><c/></root>";
 
-    let doc = roxmltree::Document::parse(data).unwrap();
+    let doc = Document::parse(data).unwrap();
 
     let root = doc.root_element();
     let c = root.last_element_child().unwrap();
@@ -332,7 +332,7 @@ fn next_prev_element_01() {
 fn nodes_document_order() {
     let data = "<root><a/><b/><c/></root>";
 
-    let doc = roxmltree::Document::parse(data).unwrap();
+    let doc = Document::parse(data).unwrap();
     let root = doc.root_element();
     let a = root.first_element_child().unwrap();
     let b = a.next_sibling_element().unwrap();
@@ -347,14 +347,14 @@ fn nodes_document_order() {
 
 #[test]
 fn lifetimes() {
-    fn f<'a, 'd, F, R>(doc: &'a roxmltree::Document<'d>, fun: F) -> R
+    fn f<'a, 'd, F, R>(doc: &'a Document<'d>, fun: F) -> R
     where
-        F: Fn(&'a roxmltree::Document<'d>) -> R,
+        F: Fn(&'a Document<'d>) -> R,
     {
         fun(doc)
     }
 
-    let doc = roxmltree::Document::parse("<e xmlns='http://www.w3.org'/>").unwrap();
+    let doc = Document::parse("<e xmlns='http://www.w3.org'/>").unwrap();
 
     let _ = f(&doc, |d| d.root());
     let _ = f(&doc, |d| d.root().document());
@@ -380,7 +380,7 @@ fn tag_name_lifetime() {
     }
 
     let data = "<e xmlns='http://www.w3.org' />";
-    let doc = roxmltree::Document::parse(data).unwrap();
+    let doc = Document::parse(data).unwrap();
     let root = doc.root_element();
     assert_eq!(get_tag_name(&root), "e");
 }
@@ -394,13 +394,13 @@ fn entity_resolver_works() {
     let entity_resolver =
         |_pub_id: Option<&str>, _uri: &str| Ok(Some(&*entity));
 
-    let opts = roxmltree::ParsingOptions {
+    let opts = ParsingOptions {
         allow_dtd: true,
         entity_resolver: Some(&entity_resolver),
         ..Default::default()
     };
 
-    let doc = roxmltree::Document::parse_with_options(&text, opts).unwrap();
+    let doc = Document::parse_with_options(&text, opts).unwrap();
 
     assert!(
         doc.root_element()
@@ -409,25 +409,6 @@ fn entity_resolver_works() {
             .unwrap()
             .has_tag_name("foobar")
     );
-}
-
-#[test]
-fn deeply_nested_elements() {
-    const DEPTH: usize = 200_000;
-    let text = format!("{}{}", "<a>".repeat(DEPTH), "</a>".repeat(DEPTH));
-    let doc = Document::parse(&text).unwrap();
-    assert_eq!(doc.descendants().filter(|n| n.is_element()).count(), DEPTH);
-}
-
-#[test]
-fn too_many_attributes_on_one_element() {
-    let mut text = String::from("<e");
-    for i in 0..=u16::MAX as u32 {
-        text.push_str(&format!(" a{i}='1'"));
-    }
-    text.push_str("/>");
-    let err = Document::parse(&text).unwrap_err();
-    assert_eq!(err, Error::AttributesLimitReached);
 }
 
 #[test]

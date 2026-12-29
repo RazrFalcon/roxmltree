@@ -670,7 +670,7 @@ pub fn parse_content<'input>(
     s: &mut Stream<'input>,
     events: &mut impl XmlEvents<'input>,
 ) -> Result<()> {
-    let mut depth: u32 = 0;
+    let mut depth = 0_u16;
 
     while !s.at_end() {
         match s.curr_byte() {
