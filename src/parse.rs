@@ -28,7 +28,7 @@ pub enum Error {
     /// The <http://www.w3.org/2000/xmlns/> URI must not be declared.
     UnexpectedXmlnsUri(TextPos),
 
-    /// `xmlns` can't be used as an element prefix.
+    /// `xmlns` can't be used as an element prefix or declared as a namespace prefix.
     InvalidElementNamePrefix(TextPos),
 
     /// A namespace was already defined on this element.
@@ -795,6 +795,13 @@ fn process_attribute<'input>(
     let value = normalize_attribute(value, ctx)?;
 
     if prefix == XMLNS {
+        // The prefix 'xmlns' is by definition bound to the xmlns namespace.
+        // It MUST NOT be declared or undeclared.
+        if local == XMLNS {
+            let pos = ctx.doc.text_pos_at(range.start);
+            return Err(Error::InvalidElementNamePrefix(pos));
+        }
+
         // The xmlns namespace MUST NOT be declared as the default namespace.
         if value.as_str() == NS_XMLNS_URI {
             let pos = ctx.doc.text_pos_at(range.start);
