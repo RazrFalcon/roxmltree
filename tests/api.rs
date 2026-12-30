@@ -540,3 +540,102 @@ fn duplicated_attributes_with_equal_local_names_are_found() {
         );
     }
 }
+
+fn declarations(range: std::ops::Range<usize>, uri: &str) -> String {
+    range.map(|i| format!(" xmlns:n{}='{}{}'", i, uri, i)).collect()
+}
+
+#[test]
+fn prefixes_in_and_after_long_lists() {
+    // The lists on the way have more and fewer entries than are scanned for a prefix.
+    for count in [10, 63, 64, 65, 200] {
+        let text = format!(
+            "<r{}><n1:a/><b xmlns:n1='x' xmlns='d'><n1:c/><d/><n2:e xmlns:n2='y' n1:f=''/><n2:g/></b><n1:h/><n2:i/><j/></r>",
+            declarations(0..count, "u")
+        );
+        let doc = Document::parse(&text).unwrap();
+        let names: Vec<_> = doc
+            .descendants()
+            .filter(|n| n.is_element())
+            .map(|n| (n.tag_name().name(), n.tag_name().namespace()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("r", None),
+                ("a", Some("u1")),
+                ("b", Some("d")),
+                ("c", Some("x")),
+                ("d", Some("d")),
+                ("e", Some("y")),
+                ("g", Some("u2")),
+                ("h", Some("u1")),
+                ("i", Some("u2")),
+                ("j", None),
+            ]
+        );
+        assert!(doc.descendants().any(|n| n.has_attribute(("x", "f"))));
+
+        // Not in scope any more.
+        let text = format!("<r><a{}/><n1:b/></r>", declarations(0..count, "u"));
+        let err = Document::parse(&text).unwrap_err();
+        assert!(matches!(err, Error::UnknownNamespace(prefix, _) if prefix == "n1"));
+        let text = format!(
+            "<r{}><a xmlns:z='u'/><z:b/></r>",
+            declarations(0..count, "u")
+        );
+        let err = Document::parse(&text).unwrap_err();
+        assert!(matches!(err, Error::UnknownNamespace(prefix, _) if prefix == "z"));
+    }
+}
+
+#[test]
+fn repeated_declaration_at_the_limit() {
+    // One more namespace would be too many, but the prefix is a repeated one.
+    let text = format!(
+        "<r{} xmlns:n0='other'/>",
+        declarations(0..u16::MAX as usize, "u")
+    );
+    let err = Document::parse(&text).unwrap_err();
+    assert!(matches!(err, Error::DuplicatedNamespace(prefix, _) if prefix == "n0"));
+}
+
+#[test]
+fn duplicates_among_many_attributes() {
+    for count in [10, 100] {
+        let attributes: String = (0..count).map(|i| format!(" a{}=''", i)).collect();
+        let parse = |more: &str| {
+            let text = format!("<r xmlns:p='u' xmlns:q='u' xmlns:s='v'{}{}/>", attributes, more);
+            Document::parse(&text).map(|doc| doc.root_element().attributes().len())
+        };
+        assert_eq!(parse(" p:a1='' s:a1=''"), Ok(count + 2));
+        for more in [" a1=''", " p:x='' q:x='' z:y=''"] {
+            let err = parse(more).unwrap_err();
+            assert!(matches!(err, Error::DuplicatedAttribute(..)), "{:?}", err);
+        }
+    }
+}
+
+/// Each of these takes minutes if it is quadratic.
+#[test]
+fn many_namespaces_and_attributes() {
+    let count = 65_000;
+    let long = declarations(0..count, "u");
+
+    // Finding a prefix.
+    let text = format!("<r{}>{}</r>", long, "<n64999:a n64998:b=''/>".repeat(200_000));
+    assert_eq!(Document::parse(&text).unwrap().descendants().count(), 200_002);
+
+    // Declaring and shadowing many prefixes.
+    let shadowing = format!("<a{}/>", declarations(0..count / 2, "v"));
+    let text = format!("<r{}>{}</r>", declarations(0..count / 2, "u"), shadowing.repeat(40));
+    let doc = Document::parse(&text).unwrap();
+    assert_eq!(doc.root_element().last_child().unwrap().namespaces().len(), count / 2);
+
+    // Attributes, without and with a namespace.
+    let attributes: String = (0..count).map(|i| format!(" a{}=''", i)).collect();
+    let text = format!("<r>{}</r>", format!("<a{}/>", attributes).repeat(20));
+    Document::parse(&text).unwrap();
+    let attributes: String = (0..count).map(|i| format!(" n{}:a=''", i)).collect();
+    Document::parse(&format!("<r{}><a{}/></r>", long, attributes)).unwrap();
+}

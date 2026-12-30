@@ -708,21 +708,60 @@ struct Namespaces<'input> {
     tree_order: Vec<NamespaceIdx>,
     // Indices into the above sorted by value used for deduplication
     sorted_order: Vec<NamespaceIdx>,
+    // For each of the values, the index of its prefix in `prefixes`
+    prefix_idx: Vec<u16>,
+    prefixes: Vec<PrefixInfo>,
+    // The number of the current element and of the last call of `bind`,
+    // and the list that was bound there
+    element: u64,
+    binding: u64,
+    bound: Range<usize>,
+}
+
+/// What parsing needs to know about a prefix.
+struct PrefixInfo {
+    // The last element that declared the prefix
+    declared_by: u64,
+    // The last call of `bind` with a list that has the prefix, and its value there
+    bound_by: u64,
+    value: NamespaceIdx,
 }
 
 impl<'input> Namespaces<'input> {
+    /// In longer lists, a prefix is found with `prefixes`.
+    const MAX_LEN_TO_SCAN: usize = 64;
+
+    /// Adds a declaration of the current element.
+    ///
+    /// Returns `false` if the element has declared the prefix before.
     fn push_ns(
         &mut self,
         name: Option<&'input str>,
         uri: StringStorage<'input>,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         debug_assert_ne!(name, Some(""));
 
-        let idx = match self.sorted_order.binary_search_by(|idx| {
+        let search = self.sorted_order.binary_search_by(|idx| {
             let value = &self.values[idx.0 as usize];
 
             (value.name, value.uri.as_ref()).cmp(&(name, uri.as_str()))
-        }) {
+        });
+
+        // Values with the same prefix are next to each other in the sorted order.
+        let (Ok(pos) | Err(pos)) = search;
+        let prefix = [Some(pos), pos.checked_sub(1)]
+            .into_iter()
+            .flatten()
+            .find_map(|pos| self.prefix_at(pos, name));
+        if let Some(prefix) = prefix {
+            let declared_by = &mut self.prefixes[prefix as usize].declared_by;
+            if *declared_by == self.element {
+                return Ok(false);
+            }
+            *declared_by = self.element;
+        }
+
+        let idx = match search {
             Ok(sorted_idx) => self.sorted_order[sorted_idx],
             Err(sorted_idx) => {
                 if self.values.len() > u16::MAX as usize {
@@ -730,6 +769,14 @@ impl<'input> Namespaces<'input> {
                 }
                 let idx = NamespaceIdx(self.values.len() as u16);
                 self.values.push(Namespace { name, uri });
+                self.prefix_idx.push(prefix.unwrap_or(self.prefixes.len() as u16));
+                if prefix.is_none() {
+                    self.prefixes.push(PrefixInfo {
+                        declared_by: self.element,
+                        bound_by: 0,
+                        value: idx,
+                    });
+                }
                 self.sorted_order.insert(sorted_idx, idx);
                 idx
             }
@@ -737,27 +784,76 @@ impl<'input> Namespaces<'input> {
 
         self.tree_order.push(idx);
 
-        Ok(())
+        Ok(true)
     }
 
-    #[inline]
-    fn push_ref(&mut self, tree_idx: usize) {
-        let idx = self.tree_order[tree_idx];
-        self.tree_order.push(idx);
+    /// The prefix of the value at this position of the sorted order, if it is `name`.
+    fn prefix_at(&self, pos: usize, name: Option<&str>) -> Option<u16> {
+        let idx = *self.sorted_order.get(pos)?;
+        (self.get(idx).name == name).then(|| self.prefix_idx[idx.0 as usize])
     }
 
+    /// Adds the namespaces of the parent that the current element does not declare.
+    fn inherit(&mut self, parent: Range<usize>) {
+        for i in parent {
+            let idx = self.tree_order[i];
+            let prefix = self.prefix_idx[idx.0 as usize];
+            if self.prefixes[prefix as usize].declared_by != self.element {
+                self.tree_order.push(idx);
+            }
+        }
+    }
+
+    /// Prepares `find` for the list of the current element, if it is a long one.
+    ///
+    /// An element that is not in the scope of a list never gets it again. So this takes
+    /// no longer in total than making the lists did.
+    fn bind(&mut self, list: Range<usize>) {
+        if list.len() <= Self::MAX_LEN_TO_SCAN || list == self.bound {
+            return;
+        }
+
+        self.binding += 1;
+        for idx in &self.tree_order[list.clone()] {
+            let info = &mut self.prefixes[self.prefix_idx[idx.0 as usize] as usize];
+            info.bound_by = self.binding;
+            info.value = *idx;
+        }
+        self.bound = list;
+    }
+
+    /// Finds the namespace of a prefix in the list of the current element.
     #[inline]
-    fn exists(&self, range: Range<usize>, prefix: Option<&str>) -> bool {
-        self.tree_order[range]
+    fn find(&self, list: Range<usize>, prefix: Option<&str>) -> Option<NamespaceIdx> {
+        if list.len() > Self::MAX_LEN_TO_SCAN {
+            return self.find_bound(prefix);
+        }
+
+        self.tree_order[list]
             .iter()
-            .any(|idx| self.values[idx.0 as usize].name == prefix)
+            .copied()
+            .find(|idx| self.get(*idx).name == prefix)
+    }
+
+    fn find_bound(&self, prefix: Option<&str>) -> Option<NamespaceIdx> {
+        let pos = self
+            .sorted_order
+            .partition_point(|idx| self.get(*idx).name < prefix);
+        let info = &self.prefixes[self.prefix_at(pos, prefix)? as usize];
+        if info.bound_by == self.binding {
+            Some(info.value)
+        } else {
+            None
+        }
     }
 
     fn shrink_to_fit(&mut self) {
         self.values.shrink_to_fit();
         self.tree_order.shrink_to_fit();
-        // Only needed to deduplicate namespaces during parsing.
+        // Only needed to deduplicate and find namespaces during parsing.
         self.sorted_order = Vec::new();
+        self.prefix_idx = Vec::new();
+        self.prefixes = Vec::new();
     }
 
     #[inline]

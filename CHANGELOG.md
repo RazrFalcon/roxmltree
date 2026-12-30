@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   namespace declaration.
 - A processing instruction whose target is directly followed by something other than
   whitespace or `?>`, like `<?pi"x?>` or `<?pi?x?>`, is rejected now.
+- Finding the namespace of a prefix, repeated and shadowed namespace declarations, and
+  duplicate attributes no longer takes quadratic time for elements with many of them.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
