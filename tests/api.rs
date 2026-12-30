@@ -443,6 +443,23 @@ fn duplicated_default_namespace() {
 }
 
 #[test]
+fn xmlns_prefix_must_not_be_declared() {
+    // The `xmlns` prefix is by definition bound to the xmlns namespace and
+    // must not be declared or undeclared.
+    for data in [
+        "<e xmlns:xmlns='urn:x'/>",
+        "<e xmlns:xmlns=''/>",
+        "<e xmlns:a='urn:a' xmlns:xmlns='urn:x'/>",
+    ] {
+        let err = Document::parse(data).unwrap_err();
+        assert!(
+            matches!(err, Error::InvalidElementNamePrefix(_)),
+            "{data} gave {err:?}"
+        );
+    }
+}
+
+#[test]
 fn duplicated_default_namespace_from_an_entity() {
     let data = "<!DOCTYPE r [<!ENTITY c '<c xmlns=\"1\" xmlns=\"2\"/>'>]><r>&c;</r>";
     let opt = ParsingOptions {

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Maximum element nesting depth has been reduced from `u32::MAX` to `u16::MAX`.
 
 ### Fixed
+- Declaring the `xmlns` prefix itself, like `<e xmlns:xmlns='urn:x'/>`, is
+  rejected now.
 - A prefixed attribute such as `p:xmlns` is no longer mistaken for a default
   namespace declaration.
 - A processing instruction whose target is directly followed by something other than
