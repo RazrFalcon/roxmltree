@@ -123,7 +123,7 @@ impl XmlByteExt for u8 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn is_xml_str(s: &str, value_start: usize, stream: &mut Stream<'_>) -> Result<()> {
     let is_ascii_xml_str = s
         .as_bytes()
@@ -742,7 +742,7 @@ fn parse_text<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input
     // https://www.w3.org/TR/xml/#syntax
     //
     // Search for `>` first, since it's a bit faster than looking for `]]>`.
-    if memchr(b'>', text.as_bytes()).is_some() && text.contains("]]>") {
+    if text.len() >= 3 && memchr(b'>', text.as_bytes()).is_some() && text.contains("]]>") {
         return Err(Error::InvalidCharacterData(s.gen_text_pos()));
     }
 
@@ -915,7 +915,7 @@ impl<'input> Stream<'input> {
         Err(Error::InvalidString(text, self.gen_text_pos()))
     }
 
-    #[inline]
+    #[inline(always)]
     fn consume_attribute_value(&mut self) -> Result<StrSpan<'input>> {
         let quote = self.consume_quote()?;
         let start = self.pos;
