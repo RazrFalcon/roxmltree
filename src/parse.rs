@@ -28,7 +28,7 @@ pub enum Error {
     /// The <http://www.w3.org/2000/xmlns/> URI must not be declared.
     UnexpectedXmlnsUri(TextPos),
 
-    /// `xmlns` can't be used as an element prefix.
+    /// `xmlns` can't be used as an element prefix or declared as a namespace prefix.
     InvalidElementNamePrefix(TextPos),
 
     /// A namespace was already defined on this element.
@@ -99,16 +99,19 @@ pub enum Error {
     DtdDetected,
 
     /// Indicates that the [`ParsingOptions::nodes_limit`] was reached,
-    /// or that elements are nested deeper than `u32::MAX` levels.
+    /// or that elements are nested deeper than `u16::MAX` levels.
     NodesLimitReached,
 
     /// Indicates that too many attributes were parsed.
     ///
-    /// Raised when one element has more than `u16::MAX` attributes, or when
-    /// the document-wide attribute count reaches `u32::MAX`.
+    /// Indicates that the [`ParsingOptions::attributes_limit`] was reached,
+    /// or when the document-wide attribute count reaches `u32::MAX`.
     AttributesLimitReached,
 
     /// Indicates that too many namespaces were parsed.
+    ///
+    /// Raised when either to many namespace bindings were created ([`ParsingOptions::namespaces_limit`]),
+    /// or when too many prefix-namespace combinations were parsed (`u16::MAX`).
     NamespacesLimitReached,
 
     /// An invalid name.
@@ -271,13 +274,13 @@ impl core::fmt::Display for Error {
                 write!(f, "XML with DTD detected")
             }
             Error::NodesLimitReached => {
-                write!(f, "nodes limit reached")
+                write!(f, "too many or too deeply nested nodes were parsed")
             }
             Error::AttributesLimitReached => {
                 write!(f, "too many attributes were parsed")
             }
             Error::NamespacesLimitReached => {
-                write!(f, "more than 2^16 unique namespaces were parsed")
+                write!(f, "too many namespace bindings or unique namespaces were parsed")
             }
             Error::InvalidName(pos) => {
                 write!(f, "invalid name token at {}", pos)
@@ -350,10 +353,30 @@ pub struct ParsingOptions<'input> {
 
     /// Sets the maximum number of nodes to parse.
     ///
-    /// Useful when dealing with random input to limit memory usage.
+    /// Useful when dealing with untrusted input to limit runtime and memory usage.
     ///
-    /// Default: u32::MAX (no limit)
+    /// Default: u32::MAX
     pub nodes_limit: u32,
+
+    /// Sets the maximum number of attributes to parse.
+    ///
+    /// Applies per element and does not include namespace declarations.
+    ///
+    /// Useful when dealing with untrusted input to limit runtime and memory usage.
+    ///
+    /// Default: u16::MAX
+    pub attributes_limit: u32,
+
+    /// Sets the maximum number of namespaces to parse.
+    ///
+    /// Includes bindings of namespaces into child elements.
+    ///
+    /// The number of distinct prefix-namespace combinations is additionally limited to 2^16.
+    ///
+    /// Useful when dealing with untrusted input to limit runtime and memory usage.
+    ///
+    /// Default: u32::MAX
+    pub namespaces_limit: u32,
 
     /// Function to resolve external entities
     ///
@@ -383,6 +406,8 @@ impl Default for ParsingOptions<'_> {
         ParsingOptions {
             allow_dtd: false,
             nodes_limit: u32::MAX,
+            attributes_limit: u16::MAX as u32,
+            namespaces_limit: u32::MAX,
             entity_resolver: None,
         }
     }
@@ -399,6 +424,8 @@ impl fmt::Debug for ParsingOptions<'_> {
         fmt.debug_struct("ParsingOptions")
             .field("allow_dtd", &self.allow_dtd)
             .field("nodes_limit", &self.nodes_limit)
+            .field("attributes_limit", &self.attributes_limit)
+            .field("namespaces_limit", &self.namespaces_limit)
             .field("entity_resolver", &entity_resolver)
             .finish()
     }
@@ -685,7 +712,7 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
     });
 
     doc.namespaces
-        .push_ns(Some(NS_XML_PREFIX), StringStorage::Borrowed(NS_XML_URI))?;
+        .push_ns(Some(NS_XML_PREFIX), StringStorage::Borrowed(NS_XML_URI), opt.namespaces_limit as usize)?;
 
     let allow_dtd = opt.allow_dtd;
 
@@ -779,7 +806,6 @@ impl<'input> tokenizer::XmlEvents<'input> for Context<'input> {
             None => Ok(None),
         }
     }
-
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -795,6 +821,13 @@ fn process_attribute<'input>(
     let value = normalize_attribute(value, ctx)?;
 
     if prefix == XMLNS {
+        // The prefix 'xmlns' is by definition bound to the xmlns namespace.
+        // It MUST NOT be declared or undeclared.
+        if local == XMLNS {
+            let pos = ctx.doc.text_pos_at(range.start);
+            return Err(Error::InvalidElementNamePrefix(pos));
+        }
+
         // The xmlns namespace MUST NOT be declared as the default namespace.
         if value.as_str() == NS_XMLNS_URI {
             let pos = ctx.doc.text_pos_at(range.start);
@@ -828,7 +861,7 @@ fn process_attribute<'input>(
 
         // Xml namespace should not be added to the namespaces.
         if !is_xml_ns_uri {
-            ctx.doc.namespaces.push_ns(Some(local), value)?;
+            ctx.doc.namespaces.push_ns(Some(local), value, ctx.opt.namespaces_limit as usize)?;
         }
     } else if prefix.is_empty() && local == XMLNS {
         // The xml namespace MUST NOT be declared as the default namespace.
@@ -849,7 +882,7 @@ fn process_attribute<'input>(
             return Err(Error::DuplicatedNamespace(String::new(), pos));
         }
 
-        ctx.doc.namespaces.push_ns(None, value)?;
+        ctx.doc.namespaces.push_ns(None, value, ctx.opt.namespaces_limit as usize)?;
     } else {
         #[cfg(not(feature = "positions"))]
         let _ = (qname_len, eq_len);
@@ -888,7 +921,7 @@ fn process_element<'input>(
         }
     }
 
-    let namespaces = ctx.resolve_namespaces();
+    let namespaces = ctx.resolve_namespaces()?;
     ctx.namespace_start_idx = ctx.doc.namespaces.tree_order.len();
 
     let attributes = resolve_attributes(namespaces, ctx)?;
@@ -976,13 +1009,13 @@ fn process_element<'input>(
 }
 
 impl Context<'_> {
-    fn resolve_namespaces(&mut self) -> ShortRange {
+    fn resolve_namespaces(&mut self) -> Result<ShortRange>{
         if let NodeKind::Element { ref namespaces, .. } =
             self.doc.nodes[self.parent_id.get_usize()].kind
         {
             let parent_ns = *namespaces;
             if self.namespace_start_idx == self.doc.namespaces.tree_order.len() {
-                return parent_ns;
+                return Ok(parent_ns);
             }
 
             // An inherited binding is shadowed only by the element's own
@@ -997,12 +1030,12 @@ impl Context<'_> {
                     .get(self.doc.namespaces.tree_order[i])
                     .name;
                 if !self.doc.namespaces.exists(own_ns.clone(), name) {
-                    self.doc.namespaces.push_ref(i);
+                    self.doc.namespaces.push_ref(i, self.opt.namespaces_limit as usize)?;
                 }
             }
         }
 
-        (self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into()
+        Ok((self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into())
     }
 }
 
@@ -1012,9 +1045,9 @@ fn resolve_attributes(namespaces: ShortRange, ctx: &mut Context) -> Result<Short
     }
 
     // Duplicate-attribute checks are O(n²) in the current element's
-    // attributes. Cap one element at u16::MAX so a huge attribute list
-    // cannot turn into a parse DoS. The document-wide list still uses u32.
-    if ctx.current_attributes.len() > u16::MAX as usize
+    // attributes. Cap one element based on `ParsingOptions` so
+    // a huge attribute list cannot turn into a parse DoS.
+    if ctx.current_attributes.len() > ctx.opt.attributes_limit as usize
         || ctx.doc.attributes.len() + ctx.current_attributes.len() >= u32::MAX as usize
     {
         return Err(Error::AttributesLimitReached);

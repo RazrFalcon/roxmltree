@@ -5,7 +5,17 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Added
+- Additional configurable limits `ParsingOptions::attributes_limit` and
+  `ParsingOptions::namespaces_limit` that can be used to better limit
+  runtime and memory usage when parsing untrusted input.
+
+### Changed
+- Maximum element nesting depth has been reduced from `u32::MAX` to `u16::MAX`.
+
 ### Fixed
+- Declaring the `xmlns` prefix itself, like `<e xmlns:xmlns='urn:x'/>`, is
+  rejected now.
 - A prefixed attribute such as `p:xmlns` is no longer mistaken for a default
   namespace declaration.
 - A processing instruction whose target is directly followed by something other than
