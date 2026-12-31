@@ -1,7 +1,6 @@
 use alloc::string::{String, ToString};
 use alloc::{vec, vec::Vec};
 use alloc::borrow::Cow;
-use alloc::collections::BTreeSet;
 use core::ops::Range;
 use core::mem::take;
 use core::fmt;
@@ -820,10 +819,16 @@ fn process_attribute<'input>(
             }
         }
 
-        // Xml namespace should not be added to the namespaces.
-        if !is_xml_ns_uri && !ctx.doc.namespaces.push_ns(Some(local), value)? {
+        // Check for duplicated namespaces.
+        let own_ns = ctx.namespace_start_idx..ctx.doc.namespaces.tree_order.len();
+        if ctx.doc.namespaces.exists(own_ns, Some(local)) {
             let pos = ctx.doc.text_pos_at(range.start);
             return Err(Error::DuplicatedNamespace(local.to_string(), pos));
+        }
+
+        // Xml namespace should not be added to the namespaces.
+        if !is_xml_ns_uri {
+            ctx.doc.namespaces.push_ns(Some(local), value)?;
         }
     } else if prefix.is_empty() && local == XMLNS {
         // The xml namespace MUST NOT be declared as the default namespace.
@@ -838,10 +843,13 @@ fn process_attribute<'input>(
             return Err(Error::UnexpectedXmlnsUri(pos));
         }
 
-        if !ctx.doc.namespaces.push_ns(None, value)? {
+        let own_ns = ctx.namespace_start_idx..ctx.doc.namespaces.tree_order.len();
+        if ctx.doc.namespaces.exists(own_ns, None) {
             let pos = ctx.doc.text_pos_at(range.start);
             return Err(Error::DuplicatedNamespace(String::new(), pos));
         }
+
+        ctx.doc.namespaces.push_ns(None, value)?;
     } else {
         #[cfg(not(feature = "positions"))]
         let _ = (qname_len, eq_len);
@@ -882,8 +890,6 @@ fn process_element<'input>(
 
     let namespaces = ctx.resolve_namespaces();
     ctx.namespace_start_idx = ctx.doc.namespaces.tree_order.len();
-    ctx.doc.namespaces.element += 1;
-    ctx.doc.namespaces.bind(namespaces.to_urange());
 
     let attributes = resolve_attributes(namespaces, ctx)?;
 
@@ -983,7 +989,17 @@ impl Context<'_> {
             // declarations. Those have distinct prefixes (a repeated `xmlns`
             // or `xmlns:p` is an error), and so do the parent's bindings,
             // so the ones copied here need not be searched again.
-            self.doc.namespaces.inherit(parent_ns.to_urange());
+            let own_ns = self.namespace_start_idx..self.doc.namespaces.tree_order.len();
+            for i in parent_ns.to_urange() {
+                let name = self
+                    .doc
+                    .namespaces
+                    .get(self.doc.namespaces.tree_order[i])
+                    .name;
+                if !self.doc.namespaces.exists(own_ns.clone(), name) {
+                    self.doc.namespaces.push_ref(i);
+                }
+            }
         }
 
         (self.namespace_start_idx..self.doc.namespaces.tree_order.len()).into()
@@ -995,7 +1011,9 @@ fn resolve_attributes(namespaces: ShortRange, ctx: &mut Context) -> Result<Short
         return Ok(ShortRange::new(0, 0));
     }
 
-    // Cap one element at u16::MAX. The document-wide list still uses u32.
+    // Duplicate-attribute checks are O(n²) in the current element's
+    // attributes. Cap one element at u16::MAX so a huge attribute list
+    // cannot turn into a parse DoS. The document-wide list still uses u32.
     if ctx.current_attributes.len() > u16::MAX as usize
         || ctx.doc.attributes.len() + ctx.current_attributes.len() >= u32::MAX as usize
     {
@@ -1003,11 +1021,6 @@ fn resolve_attributes(namespaces: ShortRange, ctx: &mut Context) -> Result<Short
     }
 
     let start_idx = ctx.doc.attributes.len();
-
-    // Comparing each attribute with all before it is the fastest way to find duplicates
-    // in an ordinary element, but takes too long for a huge attribute list.
-    const MAX_LEN_TO_SCAN: usize = 64;
-    let mut seen = (ctx.current_attributes.len() > MAX_LEN_TO_SCAN).then(BTreeSet::new);
 
     for attr in ctx.current_attributes.drain(..) {
         let namespace_idx = if attr.prefix == NS_XML_PREFIX {
@@ -1030,16 +1043,10 @@ fn resolve_attributes(namespaces: ShortRange, ctx: &mut Context) -> Result<Short
 
         // Check for duplicated attributes. Local names are compared first,
         // so a long namespace URI isn't compared for every pair.
-        let is_duplicate = if let Some(seen) = &mut seen {
-            let uri = namespace_idx.map(|idx| ctx.doc.namespaces.get(idx).uri.as_str());
-            !seen.insert((attr.local, uri))
-        } else {
-            ctx.doc.attributes[start_idx..].iter().any(|attr| {
-                attr.name.local_name == attr_name.local_name
-                    && attr.name.as_expanded_name(&ctx.doc) == attr_name.as_expanded_name(&ctx.doc)
-            })
-        };
-        if is_duplicate {
+        if ctx.doc.attributes[start_idx..].iter().any(|attr| {
+            attr.name.local_name == attr_name.local_name
+                && attr.name.as_expanded_name(&ctx.doc) == attr_name.as_expanded_name(&ctx.doc)
+        }) {
             let pos = ctx.doc.text_pos_at(attr.range.start);
             return Err(Error::DuplicatedAttribute(attr.local.to_string(), pos));
         }
@@ -1293,10 +1300,12 @@ fn get_ns_idx_by_prefix(
         Some(prefix)
     };
 
-    let idx = doc.namespaces.find(namespaces.to_urange(), prefix_opt);
+    let idx = doc.namespaces.tree_order[namespaces.to_urange()]
+        .iter()
+        .find(|idx| doc.namespaces.get(**idx).name == prefix_opt);
 
     match idx {
-        Some(idx) => Ok(Some(idx)),
+        Some(idx) => Ok(Some(*idx)),
         None => {
             if !prefix.is_empty() {
                 // If an URI was not found and prefix IS NOT empty than
