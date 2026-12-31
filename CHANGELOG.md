@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 - Maximum element nesting depth has been reduced from `u32::MAX` to `u16::MAX`.
+- Finding duplicates among many attributes of an element takes O(n log n) comparisons now,
+  not O(n²).
 
 ### Fixed
 - Declaring the `xmlns` prefix itself, like `<e xmlns:xmlns='urn:x'/>`, is

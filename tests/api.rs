@@ -538,3 +538,22 @@ fn duplicated_attributes_with_equal_local_names_are_found() {
         );
     }
 }
+
+#[test]
+fn duplicates_among_many_attributes() {
+    // Short and long lists are checked in different ways.
+    for count in [62, 63, 100] {
+        let attributes: String = (0..count).map(|i| format!(" a{}=''", i)).collect();
+        let parse = |more: &str| {
+            let text = format!("<r xmlns:p='u' xmlns:q='u' xmlns:s='v'{}{}/>", attributes, more);
+            Document::parse(&text).map(|doc| doc.root_element().attributes().len())
+        };
+        // The same local name in other namespaces.
+        assert_eq!(parse(" p:a1='' s:a1=''"), Ok(count + 2));
+        // The same name, and two prefixes for one namespace.
+        for (more, name) in [("\na1=''", "a1"), (" p:x=''\nq:x=''", "x")] {
+            let err = Error::DuplicatedAttribute(name.into(), TextPos::new(2, 1));
+            assert_eq!(parse(more), Err(err));
+        }
+    }
+}
