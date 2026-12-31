@@ -292,6 +292,23 @@ fn text_pos_07() {
     assert_eq!(&data[attr.range_value()], "value");
 }
 
+#[cfg(feature = "positions")]
+#[test]
+fn text_pos_08() {
+    // 'é' occupies bytes 3..5 and '😀' bytes 5..9.
+    let doc = Document::parse("<e>é😀</e>\n").unwrap();
+
+    assert_eq!(doc.text_pos_at(3), TextPos::new(1, 4));
+    assert_eq!(doc.text_pos_at(4), TextPos::new(1, 5));
+    assert_eq!(doc.text_pos_at(5), TextPos::new(1, 5));
+    assert_eq!(doc.text_pos_at(6), TextPos::new(1, 6));
+    assert_eq!(doc.text_pos_at(8), TextPos::new(1, 6));
+    assert_eq!(doc.text_pos_at(9), TextPos::new(1, 6));
+    assert_eq!(doc.text_pos_at(13), TextPos::new(1, 10));
+    assert_eq!(doc.text_pos_at(14), TextPos::new(2, 1));
+    assert_eq!(doc.text_pos_at(15), TextPos::new(2, 1));
+}
+
 #[test]
 fn next_sibling_element_01() {
     let data = "<root><a/><b/><c/></root>";
