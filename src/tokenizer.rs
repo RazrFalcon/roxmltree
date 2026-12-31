@@ -1157,47 +1157,45 @@ impl<'input> Stream<'input> {
     /// Calculates a current absolute position.
     ///
     /// This operation is very expensive. Use only for errors.
+    #[cold]
     #[inline(never)]
     pub fn gen_text_pos(&self) -> TextPos {
         let text = self.span.as_str();
         let end = self.pos;
 
-        let row = Self::calc_curr_row(text, end);
-        let col = Self::calc_curr_col(text, end);
+        let mut row = 1;
+        let mut row_start = 0;
+
+        for (pos, byte) in text.bytes().enumerate() {
+            if pos >= end {
+                break;
+            } else if byte == b'\n' {
+                row += 1;
+                row_start = pos + 1;
+            }
+        }
+
+        let mut col = 1;
+
+        if let Some(text) = text.get(row_start..) {
+            for (pos, _) in text.char_indices() {
+                if row_start + pos >= end {
+                    break;
+                } else {
+                    col += 1;
+                }
+            }
+        }
+
         TextPos::new(row, col)
     }
 
     /// Calculates an absolute position at `pos`.
     ///
     /// This operation is very expensive. Use only for errors.
-    #[inline(never)]
     pub fn gen_text_pos_from(&self, pos: usize) -> TextPos {
         let mut s = self.clone();
-        s.pos = core::cmp::min(pos, s.span.as_str().len());
+        s.pos = pos;
         s.gen_text_pos()
-    }
-
-    fn calc_curr_row(text: &str, end: usize) -> u32 {
-        let mut row = 1;
-        for c in &text.as_bytes()[..end] {
-            if *c == b'\n' {
-                row += 1;
-            }
-        }
-
-        row
-    }
-
-    fn calc_curr_col(text: &str, end: usize) -> u32 {
-        let mut col = 1;
-        for c in text[..end].chars().rev() {
-            if c == '\n' {
-                break;
-            } else {
-                col += 1;
-            }
-        }
-
-        col
     }
 }
