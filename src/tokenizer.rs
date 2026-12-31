@@ -2,7 +2,7 @@ use core::ops::Range;
 use core::str;
 use alloc::string::String;
 
-use memchr::memchr2;
+use memchr::{memchr, memchr2};
 
 use crate::{Error, TextPos};
 
@@ -337,8 +337,7 @@ fn parse_declaration(s: &mut Stream) -> Result<()> {
 fn parse_comment<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>) -> Result<()> {
     let start = s.pos();
     s.advance(4);
-    let text = s.consume_chars(|s, c| !(c == '-' && s.starts_with(b"-->")))?;
-    s.skip_string(b"-->")?;
+    let text = s.consume_until("-->")?;
 
     if text.contains("--") {
         return Err(Error::InvalidComment(s.gen_text_pos_from(start)));
@@ -374,14 +373,12 @@ fn parse_pi<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>)
 
     consume_pi_spaces(s)?;
 
-    let content = s.consume_chars(|s, c| !(c == '?' && s.starts_with(b"?>")))?;
+    let content = s.consume_until("?>")?;
     let content = if !content.is_empty() {
         Some(content)
     } else {
         None
     };
-
-    s.skip_string(b"?>")?;
 
     let range = s.range_from(start);
     events.token(Token::ProcessingInstruction(target, content, range))?;
@@ -633,13 +630,7 @@ fn parse_start_tag<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'
                 let qname_len = u32::try_from(qname_end - start).unwrap_or(u32::MAX);
                 s.consume_eq()?;
                 let eq_len = u32::try_from(s.pos() - qname_end).unwrap_or(u32::MAX);
-                let quote = s.consume_quote()?;
-                // The attribute value must not contain the < character.
-                let value_start = s.pos();
-                s.advance_until2(quote, b'<')?;
-                let value = s.slice_back_span(value_start);
-                is_xml_str(value.as_str(), value_start, s)?;
-                s.consume_byte(quote)?;
+                let value = s.consume_attribute_value()?;
                 let end = s.pos();
                 events.token(Token::Attribute(start..end, qname_len, eq_len, prefix, local, value))?;
             }
@@ -655,13 +646,7 @@ fn parse_attribute<'input>(
 ) -> Result<(&'input str, &'input str, StrSpan<'input>)> {
     let (prefix, local) = s.consume_qname()?;
     s.consume_eq()?;
-    let quote = s.consume_quote()?;
-    let quote_c = quote as char;
-    // The attribute value must not contain the < character.
-    let value_start = s.pos();
-    s.skip_chars(|_, c| c != quote_c && c != '<')?;
-    let value = s.slice_back_span(value_start);
-    s.consume_byte(quote)?;
+    let value = s.consume_attribute_value()?;
     Ok((prefix, local, value))
 }
 
@@ -719,8 +704,7 @@ pub fn parse_content<'input>(
 fn parse_cdata<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>) -> Result<()> {
     let start = s.pos();
     s.advance(9); // <![CDATA[
-    let text = s.consume_chars(|s, c| !(c == ']' && s.starts_with(b"]]>")))?;
-    s.skip_string(b"]]>")?;
+    let text = s.consume_until("]]>")?;
     let range = s.range_from(start);
     events.token(Token::Cdata(text, range))?;
     Ok(())
@@ -748,13 +732,17 @@ fn parse_close_element<'input>(
 
 fn parse_text<'input>(s: &mut Stream<'input>, events: &mut impl XmlEvents<'input>) -> Result<()> {
     let start = s.pos();
-    let text = s.consume_chars(|_, c| c != '<')?;
+    let len = memchr(b'<', s.as_bytes()).unwrap_or(s.as_bytes().len());
+    s.advance(len);
+
+    let text = s.slice_back(start);
+    is_xml_str(text, start, s)?;
 
     // According to the spec, `]]>` must not appear inside a Text node.
     // https://www.w3.org/TR/xml/#syntax
     //
     // Search for `>` first, since it's a bit faster than looking for `]]>`.
-    if text.contains('>') && text.contains("]]>") {
+    if memchr(b'>', text.as_bytes()).is_some() && text.contains("]]>") {
         return Err(Error::InvalidCharacterData(s.gen_text_pos()));
     }
 
@@ -900,43 +888,48 @@ impl<'input> Stream<'input> {
         }
     }
 
+    /// Consumes valid XML characters up to and including `text`,
+    /// returning the slice before it.
     #[inline]
-    fn consume_chars<F>(&mut self, f: F) -> Result<&'input str>
-    where
-        F: Fn(&Stream, char) -> bool,
-    {
+    fn consume_until(&mut self, text: &'static str) -> Result<&'input str> {
+        let bytes = text.as_bytes();
+        debug_assert!(!bytes.is_empty() && bytes[0].is_ascii());
+
         let start = self.pos;
-        self.skip_chars(f)?;
-        Ok(self.slice_back(start))
+
+        while let Some(pos) = memchr(bytes[0], self.as_bytes()) {
+            self.advance(pos);
+
+            if self.starts_with(bytes) {
+                let slice = self.slice_back(start);
+                is_xml_str(slice, start, self)?;
+                self.advance(bytes.len());
+                return Ok(slice);
+            }
+
+            self.advance(1);
+        }
+
+        self.pos = self.end;
+        is_xml_str(self.slice_back(start), start, self)?;
+        Err(Error::InvalidString(text, self.gen_text_pos()))
     }
 
     #[inline]
-    fn skip_chars<F>(&mut self, f: F) -> Result<()>
-    where
-        F: Fn(&Stream, char) -> bool,
-    {
-        for c in self.chars() {
-            if !c.is_xml_char() {
-                return Err(Error::NonXmlChar(c, self.gen_text_pos()));
-            } else if f(self, c) {
-                self.advance(c.len_utf8());
-            } else {
-                break;
-            }
-        }
+    fn consume_attribute_value(&mut self) -> Result<StrSpan<'input>> {
+        let quote = self.consume_quote()?;
+        let start = self.pos;
 
-        Ok(())
-    }
+        // The attribute value must not contain the `<` character.
+        let len = memchr2(quote, b'<', self.as_bytes())
+            .ok_or(Error::UnexpectedEndOfStream)?;
+        self.advance(len);
 
-    #[inline]
-    fn advance_until2(&mut self, needle1: u8, needle2: u8) -> Result<()> {
-        match memchr2(needle1, needle2, self.as_bytes()) {
-            Some(pos) => {
-                self.advance(pos);
-                Ok(())
-            }
-            None => Err(Error::UnexpectedEndOfStream),
-        }
+        let value = self.slice_back_span(start);
+        is_xml_str(value.as_str(), start, self)?;
+        self.consume_byte(quote)?;
+
+        Ok(value)
     }
 
     #[inline]
