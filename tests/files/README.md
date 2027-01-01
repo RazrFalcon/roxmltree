@@ -8,6 +8,7 @@
 - attrs_006 - escaped `<`
 - attrs_err_001 - duplicated attributes
 - attrs_err_002 - duplicated attributes via namespaces
+- attrs_err_004 - `<` from an entity inside an attribute
 - cdata_001 - simple case
 - cdata_002 - simple case
 - cdata_003 - empty
