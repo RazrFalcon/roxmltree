@@ -514,6 +514,38 @@ fn duplicated_default_namespace_from_an_entity() {
 }
 
 #[test]
+fn lt_from_an_entity_in_an_attribute_value() {
+    let opt = || ParsingOptions {
+        allow_dtd: true,
+        ..ParsingOptions::default()
+    };
+
+    // The replacement text of an entity referenced directly or indirectly
+    // in an attribute value must not contain a `<`.
+    let data = "<!DOCTYPE r [<!ENTITY e 'a<b'>]><r a='&e;'/>";
+    let err = Document::parse_with_options(data, opt()).unwrap_err();
+    assert_eq!(err, Error::InvalidAttributeValue(TextPos::new(1, 27)));
+
+    for data in [
+        "<!DOCTYPE r [<!ENTITY e '<p/>'>]><r a='&e;'/>",
+        "<!DOCTYPE r [<!ENTITY f '<p/>'><!ENTITY e 'x&f;'>]><r a='&e;'/>",
+        "<!DOCTYPE r [<!ENTITY e '<?pi?>'>]><r a='x &e;'/>",
+    ] {
+        let err = Document::parse_with_options(data, opt()).unwrap_err();
+        assert!(
+            matches!(err, Error::InvalidAttributeValue(_)),
+            "{data} gave {err:?}"
+        );
+    }
+
+    // An entity without a `<` is fine in an attribute value, and one with a `<` is fine in text.
+    let data = "<!DOCTYPE r [<!ENTITY e 'a<b/>'><!ENTITY v 'x&amp;y'>]><r a='&v;'>&e;</r>";
+    let doc = Document::parse_with_options(data, opt()).unwrap();
+    assert_eq!(doc.root_element().attribute("a"), Some("x&y"));
+    assert_eq!(doc.root_element().first_child().unwrap().text(), Some("a"));
+}
+
+#[test]
 fn inherited_namespaces_are_shadowed_by_own_declarations() {
     let data = "<r xmlns='d1' xmlns:a='a1' xmlns:b='b1'><c xmlns='d2' xmlns:b='b2'/></r>";
     let doc = Document::parse(data).unwrap();

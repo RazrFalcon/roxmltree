@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   whitespace or `?>`, like `<?pi"x?>` or `<?pi?x?>`, is rejected now.
 - An element with the `xml` prefix, like `<xml:e/>`, is no longer rejected. This prefix is always
   bound, as it already was for attributes.
+- An entity whose replacement text contains a `<`, like `<!ENTITY e 'a<b'>`, is rejected now
+  when it is referenced in an attribute value (`Error::InvalidAttributeValue`).
 
 ## [0.21.3] - 2026-12-11
 ### Fixed
