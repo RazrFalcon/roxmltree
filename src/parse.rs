@@ -1156,17 +1156,16 @@ fn process_text<'input>(
                     text_buffer.push_from_text(c, stream.at_end());
                 }
             }
-            NextChunk::Char(c) => {
-                // A character reference inside an internal entity value is
-                // expanded when the entity is declared, so `&#60;` becomes a
-                // `<` in the replacement text, which is not well-formed there.
-                // `&lt;` is bypassed instead and stays a reference. The text
-                // of an external entity is its replacement text as is, so a
-                // character reference there is just character data.
+            NextChunk::Char(c, is_char_ref) => {
+                // The replacement text of an internal entity has its character
+                // references already replaced (XML 1.0, 4.4.5), while `&lt;`
+                // stays a reference (4.4.8). We expand both lazily, so a `<`
+                // from `&#60;` here is markup in the replacement text, which
+                // is not well-formed. An external entity's text is used as is.
                 if c == '<'
+                    && is_char_ref
                     && ctx.loop_detector.depth > 0
                     && core::ptr::eq(ctx.text, ctx.doc.text)
-                    && ctx.text.as_bytes().get(start + 1) == Some(&b'#')
                 {
                     return Err(Error::UnknownToken(stream.gen_text_pos_from(start)));
                 }
@@ -1243,7 +1242,8 @@ fn process_cdata<'input>(
 
 enum NextChunk<'a> {
     Byte(u8),
-    Char(char),
+    /// A character reference (`true`) or a predefined entity (`false`).
+    Char(char, bool),
     Text(StrSpan<'a>),
 }
 
@@ -1258,7 +1258,7 @@ fn parse_next_chunk<'a>(stream: &mut Stream<'a>, entities: &[Entity<'a>]) -> Res
     if c == b'&' {
         let start = stream.pos();
         match stream.consume_reference() {
-            Some(Reference::Char(ch)) => Ok(NextChunk::Char(ch)),
+            Some(Reference::Char(ch, is_char_ref)) => Ok(NextChunk::Char(ch, is_char_ref)),
             Some(Reference::Entity(name)) => entities
                 .iter()
                 .find(|e| e.name == name)
@@ -1309,7 +1309,7 @@ fn _normalize_attribute<'input>(mut stream: Stream<'input>, buffer: &mut TextBuf
         // Check for character/entity references.
         let start = stream.pos();
         match stream.consume_reference() {
-            Some(Reference::Char(ch)) => {
+            Some(Reference::Char(ch, _)) => {
                 for b in CharToBytes::new(ch) {
                     if ctx.loop_detector.depth > 0 {
                         // Escaped `<` inside an ENTITY is an error.

@@ -22,10 +22,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   namespace declaration.
 - A processing instruction whose target is directly followed by something other than
   whitespace or `?>`, like `<?pi"x?>` or `<?pi?x?>`, is rejected now.
-- A character reference to `<` inside an entity used in text, like `<!ENTITY e "<p>&#x3c;</p>">`,
-  was added to the text. The reference is expanded when the entity is declared, so the
-  replacement text has a bare `<` and the document is not well-formed. This is an error now,
-  like it already was in attribute values. `&lt;` is not affected.
+- A character reference to `<` in the text of an internal entity, like `<!ENTITY e "<p>&#60;</p>">`, is rejected now.
 
 ## [0.21.3] - 2026-12-11
 ### Fixed

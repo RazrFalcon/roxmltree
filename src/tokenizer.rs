@@ -771,10 +771,11 @@ pub enum Reference<'input> {
     /// <https://www.w3.org/TR/xml/#NT-EntityRef>
     Entity(&'input str),
 
-    /// A character reference.
+    /// A character reference like `&#60;` (`true`) or one of the
+    /// predefined entities like `&lt;` (`false`).
     ///
     /// <https://www.w3.org/TR/xml/#NT-CharRef>
-    Char(char),
+    Char(char, bool),
 }
 
 #[derive(Clone)]
@@ -1015,15 +1016,15 @@ impl<'input> Stream<'input> {
                 return None;
             }
 
-            Reference::Char(c)
+            Reference::Char(c, true)
         } else {
             let name = self.consume_name().ok()?;
             match name {
-                "quot" => Reference::Char('"'),
-                "amp" => Reference::Char('&'),
-                "apos" => Reference::Char('\''),
-                "lt" => Reference::Char('<'),
-                "gt" => Reference::Char('>'),
+                "quot" => Reference::Char('"', false),
+                "amp" => Reference::Char('&', false),
+                "apos" => Reference::Char('\'', false),
+                "lt" => Reference::Char('<', false),
+                "gt" => Reference::Char('>', false),
                 _ => Reference::Entity(name),
             }
         };
