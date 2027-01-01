@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Maximum element nesting depth has been reduced from `u32::MAX` to `u16::MAX`.
 
 ### Fixed
+- The text returned by `ParsingOptions::entity_resolver` was read from the main document, or caused
+  a panic, when it contained a reference or a carriage return, or was used in an attribute value.
 - Declaring the `xmlns` prefix itself, like `<e xmlns:xmlns='urn:x'/>`, is
   rejected now.
 - A prefixed attribute such as `p:xmlns` is no longer mistaken for a default

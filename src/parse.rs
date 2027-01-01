@@ -2,7 +2,7 @@ use alloc::string::{String, ToString};
 use alloc::{vec, vec::Vec};
 use alloc::borrow::Cow;
 use core::ops::Range;
-use core::mem::take;
+use core::mem::{replace, take};
 use core::fmt;
 use memchr::{memchr, memchr2, memchr_iter};
 
@@ -587,6 +587,8 @@ struct Context<'input> {
     awaiting_subtree: Vec<NodeId>,
     parent_prefixes: Vec<&'input str>,
     entities: Vec<Entity<'input>>,
+    /// The text being parsed: the document or the text of an external entity.
+    text: &'input str,
     after_text: Vec<Cow<'input, str>>,
     parent_id: NodeId,
     tag_name: TagNameSpan<'input>,
@@ -595,6 +597,35 @@ struct Context<'input> {
 }
 
 impl<'input> Context<'input> {
+    fn with_entity<F, T>(&mut self, stream: &Stream<'input>, value: StrSpan<'input>, f: F) -> Result<T>
+    where
+        F: FnOnce(&mut Self, Stream<'input>) -> Result<T>,
+    {
+        self.loop_detector.inc_references(stream)?;
+        self.loop_detector.inc_depth(stream)?;
+
+        // An entity declared in the document can't start at offset zero.
+        let text = if value.range().start == 0 {
+            value.as_str()
+        } else {
+            self.doc.text
+        };
+
+        let stream = Stream::from_substr(text, value.range());
+
+        let prev_text = replace(&mut self.text, text);
+        let prev_tag_name = replace(&mut self.tag_name, TagNameSpan::new_null());
+
+        let result = f(self, stream);
+
+        self.text = prev_text;
+        self.tag_name = prev_tag_name;
+
+        self.loop_detector.dec_depth();
+
+        result
+    }
+
     fn append_node(&mut self, kind: NodeKind<'input>, range: Range<usize>) -> Result<NodeId> {
         if self.doc.nodes.len() >= self.opt.nodes_limit as usize {
             return Err(Error::NodesLimitReached);
@@ -727,6 +758,7 @@ fn parse<'input>(text: &'input str, opt: ParsingOptions<'input>) -> Result<Docum
         parent_id: NodeId::new(0),
         tag_name: TagNameSpan::new_null(),
         loop_detector: LoopDetector::default(),
+        text,
         doc,
     };
 
@@ -1112,7 +1144,7 @@ fn process_text<'input>(
 
     let mut text_buffer = TextBuffer::new();
     let mut is_as_is = false; // TODO: explain
-    let mut stream = Stream::from_substr(ctx.doc.text, range.clone());
+    let mut stream = Stream::from_substr(ctx.text, range.clone());
     while !stream.at_end() {
         match parse_next_chunk(&mut stream, &ctx.entities)? {
             NextChunk::Byte(c) => {
@@ -1142,23 +1174,9 @@ fn process_text<'input>(
                     ctx.append_text(Cow::Owned(text_buffer.finish()), range.clone())?;
                 }
 
-                ctx.loop_detector.inc_references(&stream)?;
-                ctx.loop_detector.inc_depth(&stream)?;
-
-                let text = if fragment.range().start == 0 {
-                    fragment.as_str()
-                } else {
-                    ctx.doc.text
-                };
-
-                let mut stream = Stream::from_substr(text, fragment.range());
-                let prev_tag_name = ctx.tag_name;
-                ctx.tag_name = TagNameSpan::new_null();
-                tokenizer::parse_content(&mut stream, ctx)?;
-                ctx.tag_name = prev_tag_name;
-                text_buffer.clear();
-
-                ctx.loop_detector.dec_depth();
+                ctx.with_entity(&stream, fragment, |ctx, mut stream| {
+                    tokenizer::parse_content(&mut stream, ctx)
+                })?;
             }
         }
     }
@@ -1253,16 +1271,16 @@ fn normalize_attribute<'input>(
     // We assume that `&` indicates an entity or a character reference.
     // But in rare cases it can be just an another character.
     if memchr2(b'&', b'\t', text.as_str().as_bytes()).is_some() || memchr2(b'\n', b'\r', text.as_str().as_bytes()).is_some() {
+        let stream = Stream::from_substr(ctx.text, text.range());
         let mut text_buffer = TextBuffer::new();
-        _normalize_attribute(text, &mut text_buffer, ctx)?;
+        _normalize_attribute(stream, &mut text_buffer, ctx)?;
         Ok(StringStorage::new_owned(&text_buffer.finish()))
     } else {
         Ok(StringStorage::Borrowed(text.as_str()))
     }
 }
 
-fn _normalize_attribute(text: StrSpan, buffer: &mut TextBuffer, ctx: &mut Context) -> Result<()> {
-    let mut stream = Stream::from_substr(ctx.doc.text, text.range());
+fn _normalize_attribute<'input>(mut stream: Stream<'input>, buffer: &mut TextBuffer, ctx: &mut Context<'input>) -> Result<()> {
     while !stream.at_end() {
         // Safe, because we already checked that the stream is not at the end.
         let c = stream.curr_byte_unchecked();
@@ -1297,10 +1315,9 @@ fn _normalize_attribute(text: StrSpan, buffer: &mut TextBuffer, ctx: &mut Contex
             }
             Some(Reference::Entity(name)) => match ctx.entities.iter().find(|e| e.name == name) {
                 Some(entity) => {
-                    ctx.loop_detector.inc_references(&stream)?;
-                    ctx.loop_detector.inc_depth(&stream)?;
-                    _normalize_attribute(entity.value, buffer, ctx)?;
-                    ctx.loop_detector.dec_depth();
+                    ctx.with_entity(&stream, entity.value, |ctx, stream| {
+                        _normalize_attribute(stream, buffer, ctx)
+                    })?;
                 }
                 None => {
                     let pos = stream.gen_text_pos_from(start);
@@ -1454,11 +1471,6 @@ impl TextBuffer {
         } else {
             self.buffer.push(c);
         }
-    }
-
-    #[inline]
-    fn clear(&mut self) {
-        self.buffer.clear();
     }
 
     #[inline]
