@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   rejected now.
 - A prefixed attribute such as `p:xmlns` is no longer mistaken for a default
   namespace declaration.
+- Normalize `\r\n` and `\r` to `\n` in comment text, as already done for text and CDATA.
 - A processing instruction whose target is directly followed by something other than
   whitespace or `?>`, like `<?pi"x?>` or `<?pi?x?>`, is rejected now.
 
