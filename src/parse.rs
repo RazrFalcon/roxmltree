@@ -1146,6 +1146,7 @@ fn process_text<'input>(
     let mut is_as_is = false; // TODO: explain
     let mut stream = Stream::from_substr(ctx.text, range.clone());
     while !stream.at_end() {
+        let start = stream.pos();
         match parse_next_chunk(&mut stream, &ctx.entities)? {
             NextChunk::Byte(c) => {
                 if is_as_is {
@@ -1156,6 +1157,20 @@ fn process_text<'input>(
                 }
             }
             NextChunk::Char(c) => {
+                // A character reference inside an internal entity value is
+                // expanded when the entity is declared, so `&#60;` becomes a
+                // `<` in the replacement text, which is not well-formed there.
+                // `&lt;` is bypassed instead and stays a reference. The text
+                // of an external entity is its replacement text as is, so a
+                // character reference there is just character data.
+                if c == '<'
+                    && ctx.loop_detector.depth > 0
+                    && core::ptr::eq(ctx.text, ctx.doc.text)
+                    && ctx.text.as_bytes().get(start + 1) == Some(&b'#')
+                {
+                    return Err(Error::UnknownToken(stream.gen_text_pos_from(start)));
+                }
+
                 for b in CharToBytes::new(c) {
                     if ctx.loop_detector.depth > 0 {
                         text_buffer.push_from_text(b, stream.at_end());

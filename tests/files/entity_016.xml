@@ -1,0 +1,4 @@
+<!DOCTYPE test [
+    <!ENTITY e '<p>a &lt; b</p>'>
+]>
+<root>&e;</root>
