@@ -1157,13 +1157,16 @@ fn process_text<'input>(
                 }
             }
             NextChunk::Char(c) => {
-                // A character reference inside an entity value is expanded
-                // when the entity is declared, so `&#60;` becomes a `<`
-                // in the replacement text, which is not well-formed there.
-                // `&lt;` is bypassed instead and stays a reference.
+                // A character reference inside an internal entity value is
+                // expanded when the entity is declared, so `&#60;` becomes a
+                // `<` in the replacement text, which is not well-formed there.
+                // `&lt;` is bypassed instead and stays a reference. The text
+                // of an external entity is its replacement text as is, so a
+                // character reference there is just character data.
                 if c == '<'
                     && ctx.loop_detector.depth > 0
-                    && ctx.doc.text.as_bytes().get(start + 1) == Some(&b'#')
+                    && core::ptr::eq(ctx.text, ctx.doc.text)
+                    && ctx.text.as_bytes().get(start + 1) == Some(&b'#')
                 {
                     return Err(Error::UnknownToken(stream.gen_text_pos_from(start)));
                 }

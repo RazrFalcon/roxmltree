@@ -449,6 +449,12 @@ fn external_entity_with_references() {
 
     assert!(matches!(parse_with_entity(text, "&e;"), Err(Error::EntityReferenceLoop(_))));
 
+    // A character reference in an external entity is character data, but
+    // one in an internal entity is expanded when the entity is declared.
+    assert_eq!(parse_with_entity(text, "a&#x3c;b").unwrap(), "a<b & é");
+    let lt = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'><!ENTITY i '<p>&#x3c;</p>'>]><a>&e;</a>";
+    assert!(matches!(parse_with_entity(lt, "x &i;"), Err(Error::UnknownToken(_))));
+
     let text = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'>]><a b='1 &e; 2'/>";
     assert_eq!(parse_with_entity(text, "plain").unwrap(), "[1 plain 2]");
     assert_eq!(parse_with_entity(text, "salt &amp; pepper").unwrap(), "[1 salt & pepper 2]");
