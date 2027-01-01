@@ -196,6 +196,7 @@ test!(attrs_006);
 test!(attrs_err_001);
 test!(attrs_err_002);
 test!(attrs_err_003);
+test!(attrs_err_004);
 test!(cdata_001);
 test!(cdata_002);
 test!(cdata_003);

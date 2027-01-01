@@ -1,0 +1,4 @@
+<!DOCTYPE test [
+    <!ENTITY e "a<b">
+]>
+<p a='&e;'/>

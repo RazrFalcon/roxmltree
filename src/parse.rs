@@ -1280,6 +1280,11 @@ fn _normalize_attribute<'input>(mut stream: Stream<'input>, buffer: &mut TextBuf
         // Safe, because we already checked that the stream is not at the end.
         let c = stream.curr_byte_unchecked();
 
+        // A bare `<` can only come from an ENTITY here.
+        if c == b'<' {
+            return Err(Error::InvalidAttributeValue(stream.gen_text_pos()));
+        }
+
         if c != b'&' {
             stream.advance(1);
             buffer.push_from_attr(c, stream.curr_byte().ok());
