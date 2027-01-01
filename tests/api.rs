@@ -402,30 +402,56 @@ fn tag_name_lifetime() {
     assert_eq!(get_tag_name(&root), "e");
 }
 
-#[test]
-fn entity_resolver_works() {
-    let text = r#"<!DOCTYPE foo [<!ENTITY bar SYSTEM "baz.xml">]> <qux>&bar;</qux>"#.to_owned();
-
-    let entity = r#"<?xml version="1.0"?><foobar/>"#.to_owned();
-
-    let entity_resolver =
-        |_pub_id: Option<&str>, _uri: &str| Ok(Some(&*entity));
+fn parse_with_entity(text: &str, entity: &str) -> Result<String, Error> {
+    let entity_resolver = |_: Option<&str>, _: &str| Ok(Some(entity));
 
     let opts = ParsingOptions {
         allow_dtd: true,
         entity_resolver: Some(&entity_resolver),
-        ..Default::default()
+        ..ParsingOptions::default()
     };
 
-    let doc = Document::parse_with_options(&text, opts).unwrap();
+    let doc = Document::parse_with_options(text, opts)?;
 
-    assert!(
-        doc.root_element()
-            .children()
-            .next()
-            .unwrap()
-            .has_tag_name("foobar")
-    );
+    let mut buf = String::new();
+
+    for node in doc.descendants() {
+        for attr in node.attributes() {
+            buf.push_str(&format!("[{}]", attr.value()));
+        }
+
+        if node.is_text() {
+            buf.push_str(node.text().unwrap());
+        }
+    }
+
+    Ok(buf)
+}
+
+#[test]
+fn entity_resolver_works() {
+    let text = r#"<!DOCTYPE foo [<!ENTITY bar SYSTEM "baz.xml">]> <qux>&bar;</qux>"#.to_owned();
+
+    let entity = r#"<?xml version="1.0"?><foo bar="baz">qux</foo>"#.to_owned();
+
+    assert_eq!(parse_with_entity(&text, &entity).unwrap(), "[baz]qux");
+}
+
+#[test]
+fn external_entity_with_references() {
+    let text = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'><!ENTITY i 'in&lt;'>]><a>&e; &amp; é</a>";
+    assert_eq!(parse_with_entity(text, "plain").unwrap(), "plain & é");
+    assert_eq!(parse_with_entity(text, "salt &amp; pepper").unwrap(), "salt & pepper & é");
+    assert_eq!(parse_with_entity(text, "a\nb").unwrap(), "a\nb & é");
+    assert_eq!(parse_with_entity(text, "x &i; &amp; y").unwrap(), "x in< & y & é");
+    assert_eq!(parse_with_entity(text, "<b c='1&amp;2'>&lt;</b>").unwrap(), "[1&2]< & é");
+    assert_eq!(parse_with_entity(text, &"salt &amp; pepper ".repeat(20)).unwrap(), "salt & pepper ".repeat(20) + " & é");
+
+    assert!(matches!(parse_with_entity(text, "&e;"), Err(Error::EntityReferenceLoop(_))));
+
+    let text = "<!DOCTYPE a [<!ENTITY e SYSTEM 'f'>]><a b='1 &e; 2'/>";
+    assert_eq!(parse_with_entity(text, "plain").unwrap(), "[1 plain 2]");
+    assert_eq!(parse_with_entity(text, "salt &amp; pepper").unwrap(), "[1 salt & pepper 2]");
 }
 
 #[test]
