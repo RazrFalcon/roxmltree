@@ -581,3 +581,23 @@ fn duplicated_attributes_with_equal_local_names_are_found() {
         );
     }
 }
+
+#[test]
+fn the_xml_prefix_is_bound_without_a_declaration() {
+    for data in [
+        "<xml:e/>",
+        "<xml:e xmlns:p='u'/>",
+        "<xml:e xmlns='u'></xml:e>",
+        "<xml:e xmlns:xml='http://www.w3.org/XML/1998/namespace'/>",
+    ] {
+        let doc = Document::parse(data).unwrap();
+        let tag_name = doc.root_element().tag_name();
+        assert_eq!(tag_name.namespace(), Some(NS_XML_URI), "{data}");
+        assert_eq!(tag_name.name(), "e", "{data}");
+    }
+
+    let doc = Document::parse("<e xmlns='u'><xml:e xml:lang='en'/></e>").unwrap();
+    let child = doc.root_element().first_child().unwrap();
+    assert!(child.has_tag_name((NS_XML_URI, "e")));
+    assert_eq!(child.attribute((NS_XML_URI, "lang")), Some("en"));
+}

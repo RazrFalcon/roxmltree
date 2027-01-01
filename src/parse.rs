@@ -1088,12 +1088,7 @@ fn resolve_attributes(namespaces: ShortRange, ctx: &mut Context) -> Result<Short
     let start_idx = ctx.doc.attributes.len();
 
     for attr in ctx.current_attributes.drain(..) {
-        let namespace_idx = if attr.prefix == NS_XML_PREFIX {
-            // The prefix 'xml' is by definition bound to the namespace name
-            // http://www.w3.org/XML/1998/namespace. This namespace is added
-            // to the document on creation and is always element 0.
-            Some(NamespaceIdx(0))
-        } else if attr.prefix.is_empty() {
+        let namespace_idx = if attr.prefix.is_empty() {
             // 'The namespace name for an unprefixed attribute name
             // always has no value.'
             None
@@ -1340,6 +1335,13 @@ fn get_ns_idx_by_prefix(
     prefix: &str,
     doc: &Document<'_>,
 ) -> Result<Option<NamespaceIdx>> {
+    // The prefix 'xml' is by definition bound to the namespace name
+    // http://www.w3.org/XML/1998/namespace. This namespace is added
+    // to the document on creation and is always element 0.
+    if prefix == NS_XML_PREFIX {
+        return Ok(Some(NamespaceIdx(0)));
+    }
+
     // Prefix CAN be empty when the default namespace was defined.
     //
     // Example:
