@@ -1109,6 +1109,10 @@ impl<'a, 'input: 'a> Node<'a, 'input> {
     /// assert_eq!(doc.root_element().lookup_namespace_uri(None), Some("http://www.w3.org"));
     /// ```
     pub fn lookup_namespace_uri(&self, prefix: Option<&str>) -> Option<&'a str> {
+        if prefix == Some(NS_XML_PREFIX) {
+            return Some(NS_XML_URI);
+        }
+
         self.namespaces()
             .find(|ns| ns.name == prefix)
             .map(|v| v.uri.as_ref())
