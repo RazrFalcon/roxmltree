@@ -145,6 +145,19 @@ fn lookup_namespace_uri() {
     assert_eq!(node.lookup_namespace_uri(Some("n2")), None);
 }
 
+#[test]
+fn lookup_predefined_xml_namespace_uri() {
+    let data = "<e xml:lang='en'><p/></e>";
+
+    let doc = Document::parse(data).unwrap();
+    let node = doc.root_element();
+    assert_eq!(node.lookup_namespace_uri(Some("xml")), Some(NS_XML_URI));
+    assert_eq!(
+        node.first_child().unwrap().lookup_namespace_uri(Some("xml")),
+        Some(NS_XML_URI)
+    );
+}
+
 #[cfg(feature = "positions")]
 #[test]
 fn text_pos_01() {
